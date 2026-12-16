@@ -21,8 +21,8 @@ interface Sphere {
  * 底部带仪器黑色信息栏（仅元数据，标尺由应用统一绘制）。
  */
 export function drawSemNanospheres(): HTMLCanvasElement {
-  const W = 1200
-  const H = 900
+  const W = 1600
+  const H = 1200
   const canvas = createCanvas(W, H)
   const ctx = ctx2d(canvas)
   const rng = mulberry32(0x5eed11)
@@ -47,7 +47,7 @@ export function drawSemNanospheres(): HTMLCanvasElement {
   for (let ci = 0; ci < clusterCount; ci++) {
     const cx = rng() * W
     const cy = rng() * H * 0.97
-    const spread = 55 + rng() * 165
+    const spread = (55 + rng() * 165) * 1.33
     const count = 16 + Math.floor(rng() * 42)
     for (let i = 0; i < count; i++) {
       const ang = rng() * Math.PI * 2
@@ -55,7 +55,7 @@ export function drawSemNanospheres(): HTMLCanvasElement {
       spheres.push({
         x: cx + Math.cos(ang) * dist,
         y: cy + Math.sin(ang) * dist * 0.88,
-        r: 6.5 + rng() * (10 + rng() * 24),
+        r: (6.5 + rng() * (10 + rng() * 24)) * 1.33,
         flatten: 0.68 + rng() * 0.22,
       })
     }
@@ -65,7 +65,7 @@ export function drawSemNanospheres(): HTMLCanvasElement {
     spheres.push({
       x: rng() * W,
       y: rng() * H,
-      r: 5 + rng() * 13,
+      r: (5 + rng() * 13) * 1.33,
       flatten: 0.66 + rng() * 0.22,
     })
   }
@@ -170,6 +170,7 @@ export function drawSemNanospheres(): HTMLCanvasElement {
       'EHT = 5.00 kV    WD = 8.6 mm    Signal A = InLens    Mag = 25.00 K X',
       'Date : 15 Dec 2026    Operator = FigScale Demo    ZEISS Sigma 300',
     ],
+    bakedScaleBar: { px: 176, label: '10 µm' },
   })
 
   return canvas

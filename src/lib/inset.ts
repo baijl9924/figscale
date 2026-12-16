@@ -4,27 +4,29 @@ import type {
   InsetBox,
   InsetRoi,
   MmRect,
+  PanelAdjustments,
   PanelViewport,
 } from '../types'
-import { mmToPx, MM_TO_PX } from './geometry'
+import { effectiveSourceSize, mmToPx, MM_TO_PX } from './geometry'
 import { viewportRect } from './canvas'
+import { getProcessedCanvas } from './imageProcessing'
+import { suggestInsetBarLength } from './scalebar'
 
-/** 计算所需的上下文：源面板在画布上的 mm 矩形 + 其图片 + 显示参数 */
 export interface InsetMapContext {
   rect: MmRect
   figure: FigureItem
   fit: FitMode
   viewport: PanelViewport
+  adjustments?: PanelAdjustments
 }
 
-/** 源图实际被绘制的显示矩形（面板 CSS 像素坐标系） */
 function drawnRect(c: InsetMapContext) {
+  const src = effectiveSourceSize(c.figure, c.adjustments)
   const dw = mmToPx(c.rect.w)
   const dh = mmToPx(c.rect.h)
-  return viewportRect(c.viewport, dw, dh, c.figure.width, c.figure.height, c.fit)
+  return viewportRect(c.viewport, dw, dh, src.width, src.height, c.fit)
 }
 
-/** 源图归一化坐标 (u,v) → 画布 mm 坐标 */
 export function normToPaperMM(u: number, v: number, c: InsetMapContext): { x: number; y: number } {
   const r = drawnRect(c)
   return {
@@ -33,36 +35,37 @@ export function normToPaperMM(u: number, v: number, c: InsetMapContext): { x: nu
   }
 }
 
-/** 画布 mm 坐标 → 源图归一化坐标 (u,v) */
 export function paperMMToNorm(x: number, y: number, c: InsetMapContext): { u: number; v: number } {
   const r = drawnRect(c)
   return {
-    u: ((x - c.rect.x) * MM_TO_PX - r.x) / r.w,
-    v: ((y - c.rect.y) * MM_TO_PX - r.y) / r.h,
+    u: ((x - c.rect.x) * MM_TO_PX - r.x) / Math.max(1e-6, r.w),
+    v: ((y - c.rect.y) * MM_TO_PX - r.y) / Math.max(1e-6, r.h),
   }
 }
 
-/** ROI → 画布 mm 矩形 */
 export function roiPaperMM(c: InsetMapContext, roi: InsetRoi): MmRect {
   const tl = normToPaperMM(roi.x, roi.y, c)
   const br = normToPaperMM(roi.x + roi.w, roi.y + roi.h, c)
   return { x: tl.x, y: tl.y, w: br.x - tl.x, h: br.y - tl.y }
 }
 
-/** 放大框高度（mm）：锁定为 ROI 的源图比例，绝不拉伸变形 */
-export function insetHeightMM(inset: InsetBox, figure: FigureItem): number {
-  const srcW = inset.roi.w * figure.width
-  const srcH = inset.roi.h * figure.height
+/** 放大框高度（mm）：锁定为处理后 ROI 的精确纵横比，绝不拉伸变形 */
+export function insetHeightMM(
+  inset: InsetBox,
+  figure: FigureItem,
+  adjustments?: PanelAdjustments,
+): number {
+  const src = effectiveSourceSize(figure, adjustments)
+  const srcW = inset.roi.w * src.width
+  const srcH = inset.roi.h * src.height
   if (srcW <= 0) return inset.wMM
   return inset.wMM * (srcH / srcW)
 }
 
-/** 放大倍率：放大框物理宽 / ROI 在源面板上实际占用的物理宽（画布 mm） */
 export function magnificationOf(insetWMM: number, roiPaperWidthMM: number): number {
   return roiPaperWidthMM > 0 ? insetWMM / roiPaperWidthMM : 1
 }
 
-/** 约束 ROI 在 [0,1] 内且不小于最小尺寸 */
 export function clampRoi(roi: InsetRoi, minSize = 0.04): InsetRoi {
   const w = Math.min(1, Math.max(minSize, roi.w))
   const h = Math.min(1, Math.max(minSize, roi.h))
@@ -71,18 +74,36 @@ export function clampRoi(roi: InsetRoi, minSize = 0.04): InsetRoi {
   return { x, y, w, h }
 }
 
-/** 把 ROI 区域按等比方式绘制进放大框（bw × bh 为图层像素空间尺寸） */
+/** 计算放大框内自动微缩物理标尺的 (物理长度 µm, 印刷长度 mm) */
+export function insetMiniScaleBar(
+  inset: InsetBox,
+  figure: FigureItem,
+  adjustments?: PanelAdjustments,
+): { lengthUM: number; barMM: number } | null {
+  if (!inset.showScaleBar || !figure.umPerPx || figure.umPerPx <= 0) return null
+  const src = effectiveSourceSize(figure, adjustments)
+  const roiPxW = inset.roi.w * src.width
+  const roiPhysUM = roiPxW * figure.umPerPx
+  if (roiPhysUM <= 0) return null
+  const lengthUM = suggestInsetBarLength(roiPhysUM)
+  const barMM = (lengthUM / roiPhysUM) * inset.wMM
+  if (barMM <= 0.8 || barMM > inset.wMM * 0.7) return null
+  return { lengthUM, barMM }
+}
+
 export function drawInsetContent(
   ctx: CanvasRenderingContext2D,
   figure: FigureItem,
   roi: InsetRoi,
   bw: number,
   bh: number,
+  adjustments?: PanelAdjustments,
 ): void {
-  const sx = roi.x * figure.width
-  const sy = roi.y * figure.height
-  const sw = roi.w * figure.width
-  const sh = roi.h * figure.height
+  const srcCanvas = getProcessedCanvas(figure, adjustments)
+  const sx = roi.x * srcCanvas.width
+  const sy = roi.y * srcCanvas.height
+  const sw = roi.w * srcCanvas.width
+  const sh = roi.h * srcCanvas.height
   if (sw <= 0 || sh <= 0 || bw <= 0 || bh <= 0) return
   ctx.save()
   ctx.beginPath()
@@ -90,11 +111,10 @@ export function drawInsetContent(
   ctx.clip()
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(figure.canvas, sx, sy, sw, sh, 0, 0, bw, bh)
+  ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, bw, bh)
   ctx.restore()
 }
 
-/** 从 a / b 两组四角中，按最近邻配对出两条连接线（QuickFigures 连线风格） */
 export function connectorPairs(
   a: MmRect,
   b: MmRect,

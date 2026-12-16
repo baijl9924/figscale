@@ -115,6 +115,7 @@ export function drawSemLattice(): HTMLCanvasElement {
       'EHT = 3.00 kV    WD = 4.2 mm    Signal A = STEM    Mag = 250.00 K X',
       'Date : 15 Dec 2026    Operator = FigScale Demo    FEI Talos F200X',
     ],
+    bakedScaleBar: { px: 96, label: '2 µm' },
   })
 
   return canvas

@@ -1,17 +1,16 @@
 import { useRef, useState } from 'react'
+import { Plus, Trash2, Upload, Wand2 } from 'lucide-react'
 import {
-  Grid2x2,
-  Image as ImageIcon,
-  Images,
-  Layers,
-  Plus,
-  Sparkles,
-  Trash2,
-  Upload,
-} from 'lucide-react'
+  ASPECT_PRESETS,
+  CUSTOM_JOURNAL_ID,
+  LAYOUT_TEMPLATES,
+  findJournal,
+  type SpanningLayoutTemplate,
+} from '../lib/journals'
+import { formatPhysicalLength } from '../lib/scalebar'
+import { DEMO_SCENES, type DemoSceneId } from '../lib/samples'
 import type { FigureItem, LayoutState } from '../types'
-import { GRID_PRESETS, JOURNAL_PRESETS, CUSTOM_JOURNAL_ID, findJournal } from '../lib/journals'
-import { NumberInput, Section, Select } from './ui'
+import { Field, NumberInput, SectionBlock, Segmented } from './ui'
 
 interface LeftPanelProps {
   figures: FigureItem[]
@@ -19,13 +18,83 @@ interface LeftPanelProps {
   layout: LayoutState
   panelCount: number
   busy: boolean
-  onLoadSamples: () => void
+  activeSceneId: DemoSceneId | null
+  onLoadScene: (sceneId: DemoSceneId) => void
   onImportFiles: (files: File[]) => void
   onArmFigure: (id: string | null) => void
   onRemoveFigure: (id: string) => void
+  onClearAll: () => void
+  onApplyTemplate: (template: SpanningLayoutTemplate) => void
+  onSmartLayout: () => void
   onAddPanel: () => void
   onLayoutChange: (patch: Partial<LayoutState>) => void
   onGridChange: (patch: Partial<LayoutState['grid']>) => void
+}
+
+/** 渲染跨越行列的极简版式 SVG 示意图 */
+function TemplateThumb({ template }: { template: SpanningLayoutTemplate }) {
+  const cols = template.cols
+  const occupied: boolean[][] = []
+  const boxes: Array<{ r: number; c: number; rs: number; cs: number }> = []
+  let maxR = 1
+
+  for (const s of template.slots) {
+    let placed = false
+    let r = 0
+    let c = 0
+    while (!placed && r < 10) {
+      let ok = c + s.colSpan <= cols
+      if (ok) {
+        for (let dr = 0; dr < s.rowSpan && ok; dr++) {
+          for (let dc = 0; dc < s.colSpan; dc++) {
+            if (occupied[r + dr]?.[c + dc]) ok = false
+          }
+        }
+      }
+      if (ok) {
+        for (let dr = 0; dr < s.rowSpan; dr++) {
+          if (!occupied[r + dr]) occupied[r + dr] = []
+          for (let dc = 0; dc < s.colSpan; dc++) occupied[r + dr][c + dc] = true
+        }
+        boxes.push({ r, c, rs: s.rowSpan, cs: s.colSpan })
+        maxR = Math.max(maxR, r + s.rowSpan)
+        placed = true
+      } else {
+        c++
+        if (c >= cols) {
+          c = 0
+          r++
+        }
+      }
+    }
+  }
+
+  const W = 44
+  const H = 28
+  const gap = 2
+  const cw = (W - gap * (cols - 1)) / cols
+  const ch = (H - gap * (maxR - 1)) / maxR
+
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="shrink-0">
+      {boxes.map((b, i) => (
+        <rect
+          key={i}
+          x={b.c * (cw + gap)}
+          y={b.r * (ch + gap)}
+          width={b.cs * cw + (b.cs - 1) * gap}
+          height={b.rs * ch + (b.rs - 1) * gap}
+          rx={1.5}
+          className={
+            b.cs > 1 || b.rs > 1
+              ? 'fill-[#2563eb]/25 stroke-[#2563eb]'
+              : 'fill-current opacity-20 stroke-current'
+          }
+          strokeWidth={0.9}
+        />
+      ))}
+    </svg>
+  )
 }
 
 export function LeftPanel({
@@ -34,264 +103,316 @@ export function LeftPanel({
   layout,
   panelCount,
   busy,
-  onLoadSamples,
+  activeSceneId,
+  onLoadScene,
   onImportFiles,
   onArmFigure,
   onRemoveFigure,
+  onClearAll,
+  onApplyTemplate,
+  onSmartLayout,
   onAddPanel,
   onLayoutChange,
   onGridChange,
 }: LeftPanelProps) {
-  const inputRef = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<'assets' | 'layout'>('assets')
   const [dragOver, setDragOver] = useState(false)
-
+  const inputRef = useRef<HTMLInputElement>(null)
   const journal = findJournal(layout.journalId)
-  const activeGridId =
-    GRID_PRESETS.find((g) => g.rows === layout.grid.rows && g.cols === layout.grid.cols)?.id ?? 'custom'
 
   return (
-    <aside className="flex w-[290px] shrink-0 flex-col overflow-y-auto border-r border-slate-300 bg-white dark:border-slate-800 dark:bg-[#101319]">
-      <Section title="科研演示样本" icon={<Sparkles size={12} />}>
+    <aside className="studio-surface flex w-[236px] shrink-0 flex-col border-r">
+      {/* 双标签页切换 */}
+      <div className="flex border-b border-[#d4d6dc] px-2 pt-2 dark:border-[#2e313a]">
         <button
           type="button"
-          className="fs-btn fs-btn-accent h-8 w-full"
-          onClick={onLoadSamples}
-          disabled={busy}
-        >
-          <Sparkles size={13} />
-          一键加载科研演示样本
-        </button>
-        <p className="text-2xs leading-relaxed text-slate-400 dark:text-slate-500">
-          纯代码 Canvas 离屏合成 4 张 1200×900 仿真图（SEM 微球 / SEM 晶格 / 荧光双通道 / IHC
-          对比），自动排入 2×2 Nature 双栏 183mm 画布，全程无外部图片请求。
-        </p>
-      </Section>
-
-      <Section title="本地导入" icon={<Upload size={12} />}>
-        <div
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragOver(true)
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(e) => {
-            e.preventDefault()
-            setDragOver(false)
-            const files = Array.from(e.dataTransfer.files)
-            if (files.length) onImportFiles(files)
-          }}
-          onClick={() => inputRef.current?.click()}
-          className={`cursor-pointer rounded-md border border-dashed px-3 py-4 text-center transition ${
-            dragOver
-              ? 'border-cyan-500 bg-cyan-50 dark:bg-cyan-500/10'
-              : 'border-slate-300 bg-slate-50 hover:border-cyan-400 hover:bg-cyan-50/40 dark:border-slate-700 dark:bg-[#14171d] dark:hover:border-cyan-600 dark:hover:bg-cyan-500/5'
+          onClick={() => setTab('assets')}
+          className={`flex-1 border-b-2 pb-1.5 text-[11.5px] font-medium transition-colors ${
+            tab === 'assets'
+              ? 'border-[#2563eb] text-[#18191d] dark:text-[#f2f4f8]'
+              : 'border-transparent text-[#6b707d] hover:text-[#18191d] dark:hover:text-[#eceef2]'
           }`}
         >
-          <Upload size={16} className="mx-auto mb-1.5 text-slate-400" />
-          <p className="text-[12px] font-medium text-slate-600 dark:text-slate-300">
-            拖入图片或点击选择
-          </p>
-          <p className="mt-1 text-2xs text-slate-400">
-            PNG · JPG · WebP，以及经 utif2 本地解码的 TIF / TIFF
-          </p>
-        </div>
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept=".png,.jpg,.jpeg,.webp,.tif,.tiff,image/png,image/jpeg,image/webp,image/tiff"
-          className="hidden"
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? [])
-            if (files.length) onImportFiles(files)
-            e.target.value = ''
-          }}
-        />
-      </Section>
+          素材图库 ({figures.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('layout')}
+          className={`flex-1 border-b-2 pb-1.5 text-[11.5px] font-medium transition-colors ${
+            tab === 'layout'
+              ? 'border-[#2563eb] text-[#18191d] dark:text-[#f2f4f8]'
+              : 'border-transparent text-[#6b707d] hover:text-[#18191d] dark:hover:text-[#eceef2]'
+          }`}
+        >
+          版式网格
+        </button>
+      </div>
 
-      <Section
-        title="图库"
-        icon={<Images size={12} />}
-        action={
-          <span className="text-2xs tabular-nums text-slate-400">{figures.length} 张</span>
-        }
-      >
-        {figures.length === 0 ? (
-          <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-6 text-center text-2xs text-slate-400 dark:border-slate-800 dark:bg-[#14171d]">
-            <ImageIcon size={18} className="mx-auto mb-1.5 opacity-50" />
-            暂无图片，先加载演示样本或导入本地图片
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-1.5">
-            {figures.map((figure) => {
-              const armed = armedFigureId === figure.id
-              return (
-                <div
-                  key={figure.id}
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('application/x-figscale-figure', figure.id)
-                    e.dataTransfer.effectAllowed = 'copy'
-                  }}
-                  onClick={() => onArmFigure(armed ? null : figure.id)}
-                  title={`${figure.name} · ${figure.width}×${figure.height}px${
-                    armed ? '\n已就绪，点击画布中的空面板即可放入' : ''
-                  }`}
-                  className={`group relative cursor-pointer overflow-hidden rounded border bg-slate-100 transition dark:bg-[#14171d] ${
-                    armed
-                      ? 'border-cyan-500 ring-2 ring-cyan-500/40'
-                      : 'border-slate-200 hover:border-cyan-400 dark:border-slate-700'
-                  }`}
-                >
-                  <div className="checkerboard aspect-[4/3] w-full">
-                    <img
-                      src={figure.previewUrl}
-                      alt={figure.name}
-                      className="h-full w-full object-contain"
-                      draggable={false}
-                    />
-                  </div>
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/78 to-transparent px-1.5 pb-1 pt-4">
-                    <div className="truncate text-3xs font-medium text-white">{figure.name}</div>
-                  </div>
-                  <button
-                    type="button"
-                    title="从图库移除"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onRemoveFigure(figure.id)
-                    }}
-                    className="absolute right-1 top-1 hidden rounded bg-black/55 p-1 text-white hover:bg-rose-600 group-hover:block"
-                  >
-                    <Trash2 size={11} />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-        )}
-        {armedFigureId ? (
-          <p className="rounded bg-cyan-50 px-2 py-1 text-2xs text-cyan-700 dark:bg-cyan-500/10 dark:text-cyan-300">
-            已选中图片，点击画布中的空面板即可置入；也可直接把缩略图拖到面板上。
-          </p>
-        ) : null}
-      </Section>
-
-      <Section title="期刊与布局" icon={<Layers size={12} />}>
-        <div className="fs-field">
-          <span className="fs-label">期刊预设</span>
-          <div className="w-[148px]">
-            <Select
-              value={layout.journalId}
-              onChange={(value) => {
-                const preset = findJournal(value)
-                onLayoutChange({
-                  journalId: value,
-                  widthMM: value === CUSTOM_JOURNAL_ID ? layout.widthMM : preset.widthMM,
-                })
-              }}
-              options={JOURNAL_PRESETS.map((j) => ({
-                value: j.id,
-                label: `${j.label} · ${j.widthMM}mm`,
-                group: j.group === j.label ? undefined : j.group,
-              }))}
-            />
-          </div>
-        </div>
-
-        <div className="fs-field">
-          <span className="fs-label">印刷宽度</span>
-          <NumberInput
-            value={Math.round(layout.widthMM * 10) / 10}
-            min={20}
-            max={500}
-            step={1}
-            suffix="mm"
-            onChange={(value) =>
-              onLayoutChange({ widthMM: value, journalId: value === journal.widthMM ? layout.journalId : CUSTOM_JOURNAL_ID })
-            }
-          />
-        </div>
-
-        <div className="fs-field items-start pt-1">
-          <span className="fs-label pt-1">网格布局</span>
-          <div className="flex flex-wrap justify-end gap-1">
-            {GRID_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                className={`fs-btn h-6 px-2 text-[11px] ${
-                  activeGridId === preset.id
-                    ? 'border-cyan-500 bg-cyan-50 text-cyan-700 dark:bg-cyan-500/10 dark:text-cyan-300'
-                    : ''
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === 'assets' ? (
+          <>
+            <SectionBlock title="导入本地实验图">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setDragOver(true)
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  setDragOver(false)
+                  const files = Array.from(e.dataTransfer.files)
+                  if (files.length) onImportFiles(files)
+                }}
+                onClick={() => inputRef.current?.click()}
+                className={`cursor-pointer rounded-[4px] border border-dashed px-2.5 py-3 text-center transition-colors ${
+                  dragOver
+                    ? 'border-[#2563eb] bg-[#2563eb]/10'
+                    : 'border-[#c3c7d1] bg-white hover:border-[#2563eb] dark:border-[#393d4a] dark:bg-[#17191e]'
                 }`}
-                onClick={() => onGridChange({ rows: preset.rows, cols: preset.cols })}
               >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-        </div>
+                <Upload size={14} className="mx-auto mb-1 text-[#6b707d]" />
+                <div className="text-[11.5px] font-medium text-[#22242a] dark:text-[#e2e5ec]">
+                  拖入或选择图片
+                </div>
+                <div className="mt-0.5 text-[10px] text-[#787d8a]">
+                  TIF(含电镜标尺) · PNG · JPG · SVG
+                </div>
+              </div>
+              <input
+                ref={inputRef}
+                type="file"
+                multiple
+                accept=".png,.jpg,.jpeg,.webp,.svg,.tif,.tiff,image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? [])
+                  if (files.length) onImportFiles(files)
+                  e.target.value = ''
+                }}
+              />
+            </SectionBlock>
 
-        <div className="fs-field">
-          <span className="fs-label">自定义行列</span>
-          <div className="flex items-center gap-1">
-            <NumberInput
-              value={layout.grid.rows}
-              min={1}
-              max={8}
-              onChange={(value) => onGridChange({ rows: Math.round(value) })}
-              className="w-[64px]"
-            />
-            <span className="text-2xs text-slate-400">×</span>
-            <NumberInput
-              value={layout.grid.cols}
-              min={1}
-              max={8}
-              onChange={(value) => onGridChange({ cols: Math.round(value) })}
-              className="w-[64px]"
-            />
-          </div>
-        </div>
-
-        <div className="fs-field">
-          <span className="fs-label">面板间距</span>
-          <NumberInput
-            value={layout.grid.gapMM}
-            min={0}
-            max={40}
-            step={0.5}
-            suffix="mm"
-            onChange={(value) => onGridChange({ gapMM: value })}
-          />
-        </div>
-
-        <div className="fs-field">
-          <span className="fs-label">面板管理</span>
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-              共 {panelCount} 个
-            </span>
-            <button
-              type="button"
-              className="fs-btn h-6 px-2"
-              onClick={onAddPanel}
-              title="在末尾追加一个空面板，标号自动重排"
+            <SectionBlock
+              title="内置科研场景"
+              action={
+                <button
+                  type="button"
+                  onClick={onClearAll}
+                  className="text-[10.5px] text-[#6b707d] hover:text-[#dc2626]"
+                  title="清空画布与图库"
+                >
+                  清空
+                </button>
+              }
             >
-              <Plus size={12} />
-              新增面板
-            </button>
-          </div>
-        </div>
+              <div className="space-y-1">
+                {DEMO_SCENES.map((scene) => {
+                  const active = activeSceneId === scene.id
+                  return (
+                    <button
+                      key={scene.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onLoadScene(scene.id)}
+                      className={`w-full rounded-[4px] border px-2 py-1.5 text-left transition-colors ${
+                        active
+                          ? 'border-[#2563eb] bg-[#2563eb]/10 text-[#18191d] dark:text-white'
+                          : 'border-[#d8dae0] bg-white hover:border-[#adb2bf] dark:border-[#30343e] dark:bg-[#23262d]'
+                      }`}
+                    >
+                      <div className="text-[11.5px] font-medium">{scene.title}</div>
+                      <div className="mt-0.5 text-[10px] text-[#6b707d] dark:text-[#969ba8]">
+                        {scene.desc}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </SectionBlock>
 
-        <div className="flex items-start gap-1.5 rounded bg-slate-50 px-2 py-1.5 text-2xs text-slate-500 dark:bg-[#14171d] dark:text-slate-400">
-          <Grid2x2 size={11} className="mt-[1px] shrink-0" />
-          <span>
-            当前 {layout.grid.rows} × {layout.grid.cols} · 画布宽度 {journal.widthMM}mm（严格按 mm
-            定义，画布高度随面板比例自动推导）
-          </span>
-        </div>
-      </Section>
+            <SectionBlock title="已载入素材">
+              {figures.length === 0 ? (
+                <div className="py-5 text-center text-[11px] text-[#787d8a]">
+                  拖入本地图片或选择上方科研场景
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {figures.map((fig) => {
+                    const armed = armedFigureId === fig.id
+                    return (
+                      <div
+                        key={fig.id}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData('application/x-figscale-figure', fig.id)
+                          e.dataTransfer.effectAllowed = 'copy'
+                        }}
+                        onClick={() => onArmFigure(armed ? null : fig.id)}
+                        title={`${fig.name} (${fig.width}×${fig.height}px)${
+                          fig.calibrationSource ? `\n${fig.calibrationSource}` : '\n未校准物理标尺'
+                        }`}
+                        className={`group relative cursor-pointer overflow-hidden rounded-[4px] border bg-white transition-colors dark:bg-[#17191e] ${
+                          armed
+                            ? 'border-[#2563eb] ring-1 ring-[#2563eb]'
+                            : 'border-[#d4d6dc] hover:border-[#8f95a3] dark:border-[#323640]'
+                        }`}
+                      >
+                        <div className="checkerboard aspect-[4/3] w-full">
+                          <img
+                            src={fig.previewUrl}
+                            alt={fig.name}
+                            className="h-full w-full object-contain"
+                            draggable={false}
+                          />
+                        </div>
+                        <div className="border-t border-[#e5e7ec] px-1.5 py-1 dark:border-[#2a2d36]">
+                          <div className="truncate text-[10.5px] font-medium text-[#22242a] dark:text-[#e2e5ec]">
+                            {fig.name}
+                          </div>
+                          <div className="mt-0.5 flex items-center justify-between text-[9.5px] tabular-nums text-[#787d8a]">
+                            <span>
+                              {fig.width}×{fig.height}
+                            </span>
+                            <span
+                              className={
+                                fig.umPerPx ? 'text-[#15803d] dark:text-[#4ade80]' : 'text-[#8c919e]'
+                              }
+                            >
+                              {fig.umPerPx ? formatPhysicalLength(fig.umPerPx * 100) : '未校准'}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          title="从图库移除"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onRemoveFigure(fig.id)
+                          }}
+                          className="absolute right-1 top-1 hidden rounded-[3px] bg-[#18191d]/75 p-0.5 text-white hover:bg-[#dc2626] group-hover:block"
+                        >
+                          <Trash2 size={10} />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </SectionBlock>
+          </>
+        ) : (
+          <>
+            <SectionBlock title="智能寻优">
+              <button
+                type="button"
+                className="fs-btn fs-btn-primary h-[30px] w-full"
+                onClick={onSmartLayout}
+              >
+                <Wand2 size={13} />
+                Smart Layout 自动寻优
+              </button>
+            </SectionBlock>
+
+            <SectionBlock title="跨栏与网格模板">
+              <div className="grid grid-cols-2 gap-1.5">
+                {LAYOUT_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => onApplyTemplate(tpl)}
+                    className="flex flex-col items-center gap-1 rounded-[4px] border border-[#d4d6dc] bg-white px-1.5 py-2 text-[#4b4f5a] transition-colors hover:border-[#2563eb] hover:text-[#18191d] dark:border-[#323640] dark:bg-[#23262d] dark:text-[#a2a7b4] dark:hover:border-[#3b82f6] dark:hover:text-white"
+                  >
+                    <TemplateThumb template={tpl} />
+                    <span className="text-[11px] font-medium">{tpl.label}</span>
+                  </button>
+                ))}
+              </div>
+            </SectionBlock>
+
+            <SectionBlock
+              title="物理尺寸与网格"
+              action={
+                <button type="button" className="fs-btn h-[22px] px-1.5 text-[10.5px]" onClick={onAddPanel}>
+                  <Plus size={11} />
+                  槽位 ({panelCount})
+                </button>
+              }
+            >
+              <Field label="印刷宽">
+                <NumberInput
+                  value={Math.round(layout.widthMM * 10) / 10}
+                  min={30}
+                  max={400}
+                  step={1}
+                  suffix="mm"
+                  onChange={(v) =>
+                    onLayoutChange({
+                      widthMM: v,
+                      journalId: v === journal.widthMM ? layout.journalId : CUSTOM_JOURNAL_ID,
+                    })
+                  }
+                />
+              </Field>
+              <Field label="网格列数">
+                <NumberInput
+                  value={layout.grid.cols}
+                  min={1}
+                  max={6}
+                  step={1}
+                  suffix="列"
+                  onChange={(v) => onGridChange({ cols: Math.round(v) })}
+                />
+              </Field>
+              <Field label="面板间距">
+                <NumberInput
+                  value={layout.grid.gapMM}
+                  min={0}
+                  max={25}
+                  step={0.5}
+                  suffix="mm"
+                  onChange={(v) => onGridChange({ gapMM: v })}
+                />
+              </Field>
+              <Field label="页边距">
+                <NumberInput
+                  value={layout.grid.marginMM}
+                  min={0}
+                  max={20}
+                  step={0.5}
+                  suffix="mm"
+                  onChange={(v) => onGridChange({ marginMM: v })}
+                />
+              </Field>
+              <Field label="行高策略">
+                <Segmented
+                  value={layout.aspectMode}
+                  onChange={(v) => onLayoutChange({ aspectMode: v })}
+                  options={[
+                    { value: 'uniform', label: '统一' },
+                    { value: 'natural', label: '自然比例' },
+                  ]}
+                />
+              </Field>
+              {layout.aspectMode === 'uniform' ? (
+                <Field label="单元格比例">
+                  <Segmented
+                    value={
+                      ASPECT_PRESETS.find((a) => Math.abs(a.value - layout.panelAspect) < 0.01)
+                        ?.id ?? '4:3'
+                    }
+                    onChange={(id) => {
+                      const p = ASPECT_PRESETS.find((a) => a.id === id)
+                      if (p) onLayoutChange({ panelAspect: p.value })
+                    }}
+                    options={ASPECT_PRESETS.map((a) => ({ value: a.id, label: a.label }))}
+                  />
+                </Field>
+              ) : null}
+            </SectionBlock>
+          </>
+        )}
+      </div>
     </aside>
   )
 }

@@ -10,32 +10,26 @@ export default {
           'ui-sans-serif',
           'system-ui',
           '-apple-system',
+          'PingFang SC',
           'Segoe UI',
-          'Roboto',
           'Microsoft YaHei',
           'sans-serif',
         ],
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
       },
       fontSize: {
-        '2xs': ['10px', '14px'],
-        '3xs': ['9px', '12px'],
+        '2xs': ['11px', '15px'],
+        '3xs': ['10px', '13px'],
       },
       boxShadow: {
-        paper:
-          '0 18px 40px -12px rgba(15,23,42,0.30), 0 4px 10px -4px rgba(15,23,42,0.20)',
-        chip: '0 1px 2px 0 rgba(15,23,42,0.08)',
+        paper: '0 10px 28px -8px rgba(15, 18, 24, 0.24), 0 1px 4px rgba(15, 18, 24, 0.12)',
+        popover: '0 8px 24px -6px rgba(15, 18, 24, 0.18), 0 1px 3px rgba(15, 18, 24, 0.08)',
       },
       keyframes: {
         'fade-in': { from: { opacity: '0' }, to: { opacity: '1' } },
-        'pulse-dot': {
-          '0%, 100%': { opacity: '1', transform: 'scale(1)' },
-          '50%': { opacity: '0.45', transform: 'scale(0.82)' },
-        },
       },
       animation: {
-        'fade-in': 'fade-in .16s ease-out',
-        'pulse-dot': 'pulse-dot 2.2s ease-in-out infinite',
+        'fade-in': 'fade-in 0.12s ease-out',
       },
     },
   },

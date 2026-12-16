@@ -1,28 +1,21 @@
 import type { ReactNode } from 'react'
 
-export function Section({
+export function SectionBlock({
   title,
-  icon,
   action,
   children,
-  dense,
 }: {
   title: string
-  icon?: ReactNode
   action?: ReactNode
   children: ReactNode
-  dense?: boolean
 }) {
   return (
-    <section className="border-b border-slate-200 px-3 py-3 dark:border-slate-800">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="fs-section-title">
-          {icon}
-          <span>{title}</span>
-        </h2>
+    <section className="border-b border-[#d4d6dc] px-3 py-2.5 dark:border-[#2e313a]">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <h3 className="text-[11.5px] font-semibold text-[#22242a] dark:text-[#e2e5ec]">{title}</h3>
         {action}
       </div>
-      <div className={dense ? 'space-y-0.5' : 'space-y-1.5'}>{children}</div>
+      <div className="space-y-1">{children}</div>
     </section>
   )
 }
@@ -31,7 +24,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   return (
     <div className="fs-field">
       <span className="fs-label">{label}</span>
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-1">{children}</div>
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">{children}</div>
     </div>
   )
 }
@@ -54,7 +47,7 @@ export function NumberInput({
   className?: string
 }) {
   return (
-    <div className={`flex items-center gap-1 ${className ?? 'w-[92px]'}`}>
+    <div className={`flex items-center gap-1 ${className ?? 'w-[86px]'}`}>
       <input
         type="number"
         className="fs-input"
@@ -68,7 +61,7 @@ export function NumberInput({
           onChange(Math.min(max, Math.max(min, next)))
         }}
       />
-      {suffix ? <span className="shrink-0 text-2xs text-slate-400">{suffix}</span> : null}
+      {suffix ? <span className="shrink-0 text-[10.5px] text-[#787d8a]">{suffix}</span> : null}
     </div>
   )
 }
@@ -123,20 +116,22 @@ export function Segmented<T extends string>({
   value,
   onChange,
   options,
+  fullWidth,
 }: {
   value: T
   onChange: (value: T) => void
   options: Array<{ value: T; label: string; title?: string }>
+  fullWidth?: boolean
 }) {
   return (
-    <div className="fs-seg">
+    <div className={`fs-seg ${fullWidth ? 'w-full' : ''}`}>
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           title={option.title}
           data-active={value === option.value}
-          className="fs-seg-item"
+          className={`fs-seg-item ${fullWidth ? 'flex-1' : ''}`}
           onClick={() => onChange(option.value)}
         >
           {option.label}
@@ -146,14 +141,47 @@ export function Segmented<T extends string>({
   )
 }
 
-export function Readout({ label, value, hint }: { label: string; value: string; hint?: string }) {
+export function Readout({ label, value }: { label: string; value: string }) {
   return (
     <div className="fs-field">
       <span className="fs-label">{label}</span>
-      <span className="font-mono text-[11px] tabular-nums text-slate-700 dark:text-slate-200">
+      <span className="text-[11.5px] tabular-nums text-[#22242a] dark:text-[#e2e5ec]">{value}</span>
+    </div>
+  )
+}
+
+export function Stepper({
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  value: number
+  min: number
+  max: number
+  onChange: (next: number) => void
+}) {
+  return (
+    <div className="inline-flex items-center overflow-hidden rounded-[4px] border border-[#cfd2d9] bg-white dark:border-[#353944] dark:bg-[#17191e]">
+      <button
+        type="button"
+        disabled={value <= min}
+        onClick={() => onChange(Math.max(min, value - 1))}
+        className="h-[24px] w-[22px] text-[12px] text-[#5c606c] hover:bg-[#f0f1f4] disabled:opacity-35 dark:text-[#969ba8] dark:hover:bg-[#2a2e37]"
+      >
+        −
+      </button>
+      <span className="min-w-[22px] text-center text-[11.5px] font-medium tabular-nums text-[#18191d] dark:text-[#eceef2]">
         {value}
-        {hint ? <span className="ml-1 text-2xs text-slate-400">{hint}</span> : null}
       </span>
+      <button
+        type="button"
+        disabled={value >= max}
+        onClick={() => onChange(Math.min(max, value + 1))}
+        className="h-[24px] w-[22px] text-[12px] text-[#5c606c] hover:bg-[#f0f1f4] disabled:opacity-35 dark:text-[#969ba8] dark:hover:bg-[#2a2e37]"
+      >
+        +
+      </button>
     </div>
   )
 }

@@ -1,29 +1,87 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Download, Moon, Ruler, ShieldCheck, Sparkles, Sun } from 'lucide-react'
+import {
+  ArrowUpRight,
+  ChevronDown,
+  Columns2,
+  Download,
+  Eye,
+  FileJson,
+  FolderOpen,
+  Moon,
+  MousePointer2,
+  Redo2,
+  Ruler,
+  Save,
+  ScanSearch,
+  Square,
+  Sun,
+  Type,
+  Undo2,
+} from 'lucide-react'
 import type { ThemeMode } from '../hooks/useTheme'
 import { EXPORT_DPI_OPTIONS, exportPixelSize } from '../lib/export'
+import { CUSTOM_JOURNAL_ID, JOURNAL_PRESETS, findJournal } from '../lib/journals'
+import { VISION_MODE_OPTIONS } from '../lib/vision'
+import type { AnnotationKind, EditorTool, ExportFormat, LayoutState, VisionMode } from '../types'
+
+interface TopBarProps {
+  theme: ThemeMode
+  onToggleTheme: () => void
+  layout: LayoutState
+  onLayoutChange: (patch: Partial<LayoutState>) => void
+  tool: EditorTool
+  onToolChange: (tool: EditorTool) => void
+  annotateKind: AnnotationKind
+  onAnnotateKindChange: (kind: AnnotationKind) => void
+  visionMode: VisionMode
+  onVisionModeChange: (mode: VisionMode) => void
+  splitCurtain: boolean
+  onToggleSplitCurtain: () => void
+  canUndo: boolean
+  canRedo: boolean
+  onUndo: () => void
+  onRedo: () => void
+  onExport: (format: ExportFormat, dpi: number, withProvenance: boolean) => void
+  onExportSinglePanel: (dpi: number) => void
+  hasSelectedPanelFigure: boolean
+  onSaveProject: () => void
+  onLoadProject: (file: File) => void
+  canvasW: number
+  canvasH: number
+  busy: boolean
+}
 
 export function TopBar({
   theme,
   onToggleTheme,
-  onLoadSamples,
+  layout,
+  onLayoutChange,
+  tool,
+  onToolChange,
+  annotateKind,
+  onAnnotateKindChange,
+  visionMode,
+  onVisionModeChange,
+  splitCurtain,
+  onToggleSplitCurtain,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   onExport,
+  onExportSinglePanel,
+  hasSelectedPanelFigure,
+  onSaveProject,
+  onLoadProject,
   canvasW,
   canvasH,
   busy,
-  themeLabel,
-}: {
-  theme: ThemeMode
-  onToggleTheme: () => void
-  onLoadSamples: () => void
-  onExport: (dpi: number) => void
-  canvasW: number
-  canvasH: number
-  busy: boolean
-  themeLabel: string
-}) {
+}: TopBarProps) {
   const [exportOpen, setExportOpen] = useState(false)
+  const [exportDpi, setExportDpi] = useState<number>(300)
+  const [withProvenance, setWithProvenance] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const loadInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!exportOpen) return
@@ -41,114 +99,340 @@ export function TopBar({
     }
   }, [exportOpen])
 
+  const exportSize = exportPixelSize(canvasW, canvasH, exportDpi)
+
+  const tools: Array<{ id: EditorTool; label: string; key: string; icon: typeof MousePointer2 }> = [
+    { id: 'select', label: '选择', key: 'V', icon: MousePointer2 },
+    { id: 'calibrate', label: '校标尺', key: 'R', icon: Ruler },
+    { id: 'inset', label: '放大框', key: 'Z', icon: ScanSearch },
+    { id: 'annotate', label: '标注', key: 'A', icon: ArrowUpRight },
+  ]
+
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-300 bg-white px-4 dark:border-slate-800 dark:bg-[#14171d]">
-      <div className="flex items-center gap-2.5">
-        <div className="grid h-8 w-8 place-items-center rounded-md bg-gradient-to-br from-cyan-500 to-cyan-700 text-white shadow-sm">
-          <Ruler size={17} strokeWidth={2.2} />
+    <header className="studio-surface flex h-[44px] shrink-0 items-center gap-2 overflow-visible border-b px-3 whitespace-nowrap">
+      {/* 品牌字标 + 期刊规格快速切换 */}
+      <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-baseline gap-1.5 select-none">
+          <span className="text-[14px] font-semibold tracking-tight text-[#18191d] dark:text-[#f2f4f8]">
+            图尺
+          </span>
+          <span className="hidden text-[12px] font-medium text-[#787d8a] xl:inline">FigScale</span>
         </div>
-        <div className="leading-none">
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-              图尺
-            </span>
-            <span className="font-mono text-[13px] text-slate-400">FigScale</span>
-          </div>
-          <div className="mt-1 text-3xs uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
-            figure assembly · physical scale workbench
-          </div>
-        </div>
+
+        <div className="mx-0.5 h-4 w-px shrink-0 bg-[#d4d6dc] dark:bg-[#2e313a]" />
+
+        <select
+          aria-label="目标期刊规格"
+          className="fs-select h-[26px] w-[136px] shrink-0 text-[11.5px]"
+          value={layout.journalId}
+          onChange={(e) => {
+            const value = e.target.value
+            const preset = findJournal(value)
+            onLayoutChange({
+              journalId: value,
+              widthMM: value === CUSTOM_JOURNAL_ID ? layout.widthMM : preset.widthMM,
+            })
+          }}
+        >
+          {JOURNAL_PRESETS.map((j) => (
+            <option key={j.id} value={j.id}>
+              {j.label} · {j.widthMM}mm
+            </option>
+          ))}
+        </select>
       </div>
 
-      <div className="mx-2 hidden h-7 w-px bg-slate-200 dark:bg-slate-800 lg:block" />
+      {/* 中央画布直觉工具条 */}
+      <div className="mx-auto flex shrink-0 items-center gap-1">
+        <div className="fs-seg shrink-0">
+          {tools.map((t) => {
+            const Icon = t.icon
+            const active = tool === t.id
+            return (
+              <button
+                key={t.id}
+                type="button"
+                data-active={active}
+                className="fs-seg-item shrink-0 gap-1 whitespace-nowrap px-2"
+                title={`${t.label} (${t.key})`}
+                onClick={() => onToolChange(t.id)}
+              >
+                <Icon size={13} className="shrink-0" />
+                <span className="hidden xl:inline">{t.label}</span>
+                <span className="text-[10px] opacity-55">{t.key}</span>
+              </button>
+            )
+          })}
+        </div>
 
-      <div className="inline-flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1.5 shadow-chip dark:border-emerald-500/40 dark:bg-emerald-500/10">
-        <span className="relative flex h-2 w-2">
-          <span className="absolute inline-flex h-2 w-2 animate-pulse-dot rounded-full bg-emerald-500" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-        </span>
-        <ShieldCheck size={14} className="text-emerald-600 dark:text-emerald-400" />
-        <span className="text-[12px] font-semibold tracking-wide text-emerald-700 dark:text-emerald-300">
-          100% 本地浏览器计算 · 零上传防泄密
-        </span>
-      </div>
+        {tool === 'annotate' ? (
+          <div className="fs-seg ml-1 shrink-0">
+            <button
+              type="button"
+              data-active={annotateKind === 'arrow'}
+              className="fs-seg-item shrink-0 gap-1 whitespace-nowrap px-1.5"
+              title="拖拽绘制指向箭头"
+              onClick={() => onAnnotateKindChange('arrow')}
+            >
+              <ArrowUpRight size={12} />
+              箭头
+            </button>
+            <button
+              type="button"
+              data-active={annotateKind === 'rect'}
+              className="fs-seg-item shrink-0 gap-1 whitespace-nowrap px-1.5"
+              title="拖拽绘制高亮矩形框"
+              onClick={() => onAnnotateKindChange('rect')}
+            >
+              <Square size={11} />
+              方框
+            </button>
+            <button
+              type="button"
+              data-active={annotateKind === 'text'}
+              className="fs-seg-item shrink-0 gap-1 whitespace-nowrap px-1.5"
+              title="点击放置文字 / 显著性星号"
+              onClick={() => onAnnotateKindChange('text')}
+            >
+              <Type size={12} />
+              文字
+            </button>
+          </div>
+        ) : null}
 
-      <div className="ml-auto flex items-center gap-2">
-        <span className="hidden text-2xs text-slate-400 xl:inline">
-          所有图像的导入 / 解码 / 组图 / 标尺均在浏览器内存完成，不产生任何网络请求
-        </span>
+        <div className="mx-0.5 h-4 w-px shrink-0 bg-[#d4d6dc] dark:bg-[#2e313a]" />
+
         <button
           type="button"
-          className="fs-btn"
-          onClick={onLoadSamples}
-          disabled={busy}
+          className="fs-btn-ghost w-[26px] shrink-0 px-0"
+          disabled={!canUndo}
+          onClick={onUndo}
+          title="撤销 (Ctrl+Z)"
+          aria-label="撤销"
         >
-          <Sparkles size={13} />
-          一键加载科研演示样本
+          <Undo2 size={14} />
         </button>
+        <button
+          type="button"
+          className="fs-btn-ghost w-[26px] shrink-0 px-0"
+          disabled={!canRedo}
+          onClick={onRedo}
+          title="重做 (Ctrl+Y)"
+          aria-label="重做"
+        >
+          <Redo2 size={14} />
+        </button>
+      </div>
 
-        <div className="relative" ref={menuRef}>
+      {/* 右侧：视觉盲审/色盲核验 + 工程存取 + 统一导出 + 主题 */}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <div className="hidden shrink-0 items-center gap-1 lg:flex" title="Machado (2009) 色觉障碍与 BT.709 黑白盲审预览">
+          <Eye size={13} className="shrink-0 text-[#6b707d]" />
+          <div className="fs-seg shrink-0">
+            {VISION_MODE_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                data-active={visionMode === opt.value}
+                className="fs-seg-item shrink-0 whitespace-nowrap px-1.5"
+                title={opt.label}
+                onClick={() => onVisionModeChange(opt.value)}
+              >
+                {opt.short}
+              </button>
+            ))}
+          </div>
+          {visionMode !== 'normal' ? (
+            <button
+              type="button"
+              data-active={splitCurtain}
+              className="fs-btn-ghost h-[26px] shrink-0 whitespace-nowrap px-1.5 text-[11px]"
+              onClick={onToggleSplitCurtain}
+              title="开启左右可拖动分屏对比帘（左原图 / 右核验）"
+            >
+              <Columns2 size={13} className="shrink-0" />
+              分屏
+            </button>
+          ) : null}
+        </div>
+
+        <div className="mx-0.5 hidden h-4 w-px shrink-0 bg-[#d4d6dc] dark:bg-[#2e313a] lg:block" />
+
+        <button
+          type="button"
+          className="fs-btn-ghost w-[26px] shrink-0 px-0"
+          onClick={onSaveProject}
+          disabled={busy}
+          title="保存本地工程 (.figscale.json)"
+          aria-label="保存工程"
+        >
+          <Save size={13} />
+        </button>
+        <button
+          type="button"
+          className="fs-btn-ghost w-[26px] shrink-0 px-0"
+          onClick={() => loadInputRef.current?.click()}
+          disabled={busy}
+          title="载入本地工程 (.figscale.json)"
+          aria-label="载入工程"
+        >
+          <FolderOpen size={13} />
+        </button>
+        <input
+          ref={loadInputRef}
+          type="file"
+          accept=".json,.figscale.json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file) onLoadProject(file)
+            e.target.value = ''
+          }}
+        />
+
+        {/* 统一出版级导出菜单 */}
+        <div className="relative shrink-0" ref={menuRef}>
           <button
             type="button"
-            className="fs-btn fs-btn-accent"
-            onClick={() => setExportOpen((open) => !open)}
+            className="fs-btn fs-btn-primary shrink-0 whitespace-nowrap px-2.5"
+            onClick={() => setExportOpen((v) => !v)}
             disabled={busy}
             aria-haspopup="menu"
             aria-expanded={exportOpen}
-            title="导出印刷级 PNG（300 / 600 DPI）"
           >
-            <Download size={13} />
-            导出印刷级 PNG
-            <ChevronDown
-              size={12}
-              className={`transition-transform ${exportOpen ? 'rotate-180' : ''}`}
-            />
+            <Download size={13} className="shrink-0" />
+            导出
+            <ChevronDown size={12} className={`shrink-0 transition-transform ${exportOpen ? 'rotate-180' : ''}`} />
           </button>
+
           {exportOpen ? (
             <div
               role="menu"
-              className="absolute right-0 top-[calc(100%+6px)] z-50 w-[240px] overflow-hidden rounded-md border border-slate-300 bg-white shadow-paper dark:border-slate-700 dark:bg-[#15181e]"
+              className="studio-elevated absolute right-0 top-[calc(100%+6px)] z-50 w-[268px] rounded-[5px] border p-2.5 shadow-popover"
             >
-              <div className="border-b border-slate-200 px-3 py-2 text-2xs font-semibold uppercase tracking-wide text-slate-400 dark:border-slate-800 dark:text-slate-500">
-                选择印刷分辨率
-              </div>
-              <div className="p-1">
-                {EXPORT_DPI_OPTIONS.map((dpi) => {
-                  const size = exportPixelSize(canvasW, canvasH, dpi)
-                  return (
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium text-[#5c606c] dark:text-[#969ba8]">
+                  印刷分辨率
+                </span>
+                <div className="fs-seg">
+                  {EXPORT_DPI_OPTIONS.map((dpi) => (
                     <button
                       key={dpi}
                       type="button"
-                      role="menuitem"
-                      className="flex w-full items-center justify-between gap-2 rounded px-2 py-2 text-left transition hover:bg-slate-100 dark:hover:bg-[#1d2129]"
-                      onClick={() => {
-                        setExportOpen(false)
-                        onExport(dpi)
-                      }}
+                      data-active={exportDpi === dpi}
+                      className="fs-seg-item px-2"
+                      onClick={() => setExportDpi(dpi)}
                     >
-                      <span className="text-[12px] font-semibold text-slate-700 dark:text-slate-200">
-                        {dpi} DPI
-                      </span>
-                      <span className="font-mono text-2xs tabular-nums text-slate-500 dark:text-slate-400">
-                        {size.width} × {size.height} px
-                      </span>
+                      {dpi} DPI
                     </button>
-                  )
-                })}
+                  ))}
+                </div>
               </div>
-              <p className="border-t border-slate-200 px-3 py-2 text-2xs leading-relaxed text-slate-400 dark:border-slate-800 dark:text-slate-500">
-                整块画布按物理 mm 渲染，并写入 300 / 600 DPI 物理分辨率，可在 Photoshop 或图像属性中直接验真。
-              </p>
+              <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-[#6b707d]">
+                <span>输出像素</span>
+                <span>
+                  {exportSize.width} × {exportSize.height} px
+                </span>
+              </div>
+
+              <div className="my-2 h-px bg-[#e2e4ea] dark:bg-[#2e313a]" />
+
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center justify-between rounded-[4px] px-2 py-1.5 text-left hover:bg-[#f0f1f4] dark:hover:bg-[#2f333c]"
+                  onClick={() => {
+                    setExportOpen(false)
+                    onExport('tiff', exportDpi, withProvenance)
+                  }}
+                >
+                  <div>
+                    <div className="text-[12px] font-medium text-[#18191d] dark:text-[#f2f4f8]">
+                      Baseline TIFF 6.0 (.tif)
+                    </div>
+                    <div className="text-[10.5px] text-[#6b707d]">
+                      24-bit 无压缩 · 含 {exportDpi} DPI 物理标签
+                    </div>
+                  </div>
+                  <span className="text-[10.5px] font-medium text-[#2563eb]">期刊推荐</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center justify-between rounded-[4px] px-2 py-1.5 text-left hover:bg-[#f0f1f4] dark:hover:bg-[#2f333c]"
+                  onClick={() => {
+                    setExportOpen(false)
+                    onExport('pdf', exportDpi, withProvenance)
+                  }}
+                >
+                  <div>
+                    <div className="text-[12px] font-medium text-[#18191d] dark:text-[#f2f4f8]">
+                      印刷级矢量 PDF (.pdf)
+                    </div>
+                    <div className="text-[10.5px] text-[#6b707d]">
+                      标号 / 标尺 / 箭头全矢量，放大 800% 锐利
+                    </div>
+                  </div>
+                  <span className="text-[10.5px] text-[#6b707d]">矢量</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center justify-between rounded-[4px] px-2 py-1.5 text-left hover:bg-[#f0f1f4] dark:hover:bg-[#2f333c]"
+                  onClick={() => {
+                    setExportOpen(false)
+                    onExport('png', exportDpi, withProvenance)
+                  }}
+                >
+                  <div>
+                    <div className="text-[12px] font-medium text-[#18191d] dark:text-[#f2f4f8]">
+                      高分无损 PNG (.png)
+                    </div>
+                    <div className="text-[10.5px] text-[#6b707d]">
+                      已注入 pHYs 物理分辨率块，体积轻巧
+                    </div>
+                  </div>
+                </button>
+              </div>
+
+              <div className="my-2 h-px bg-[#e2e4ea] dark:bg-[#2e313a]" />
+
+              <label className="flex cursor-pointer items-center gap-2 px-1 py-1 text-[11px] text-[#4b4f5a] dark:text-[#b4b9c5]">
+                <input
+                  type="checkbox"
+                  checked={withProvenance}
+                  onChange={(e) => setWithProvenance(e.target.checked)}
+                  className="rounded accent-[#2563eb]"
+                />
+                <FileJson size={12} className="shrink-0 text-[#6b707d]" />
+                <span>同步下载诚信溯源 provenance.json</span>
+              </label>
+
+              {hasSelectedPanelFigure ? (
+                <button
+                  type="button"
+                  className="fs-btn mt-1.5 w-full"
+                  onClick={() => {
+                    setExportOpen(false)
+                    onExportSinglePanel(exportDpi)
+                  }}
+                >
+                  仅导出当前选中面板 ({exportDpi} DPI PNG)
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>
 
         <button
           type="button"
-          className="fs-btn w-8 px-0"
+          className="fs-btn-ghost w-[26px] px-0"
           onClick={onToggleTheme}
-          title={themeLabel}
-          aria-label={themeLabel}
+          title={theme === 'dark' ? '切换浅色工作台' : '切换深色暗房'}
+          aria-label="切换主题"
         >
           {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
         </button>

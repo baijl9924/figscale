@@ -20,7 +20,14 @@
   body {
     margin: 0;
     overflow: hidden;
-    @apply bg-slate-200 font-sans text-[13px] leading-normal text-slate-700 antialiased dark:bg-[#0c0e12] dark:text-slate-300;
+    background-color: #e5e6ea;
+    color: #18191d;
+    @apply font-sans text-[12px] leading-normal antialiased;
+  }
+
+  .dark body {
+    background-color: #16171a;
+    color: #eceef2;
   }
 
   input,
@@ -38,100 +45,124 @@
   }
 
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply rounded-full bg-slate-400/50 dark:bg-slate-600/60;
-    border: 3px solid transparent;
+    background: rgba(115, 120, 132, 0.38);
+    border-radius: 4px;
+    border: 2px solid transparent;
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-slate-500/70 dark:bg-slate-500/80;
+    background: rgba(115, 120, 132, 0.62);
     background-clip: content-box;
   }
 }
 
 @layer components {
+  .studio-surface {
+    background-color: #f7f7f9;
+    border-color: #d4d6dc;
+  }
+  .dark .studio-surface {
+    background-color: #1e2025;
+    border-color: #2e313a;
+  }
+
+  .studio-elevated {
+    background-color: #ffffff;
+    border-color: #d4d6dc;
+  }
+  .dark .studio-elevated {
+    background-color: #262930;
+    border-color: #343843;
+  }
+
   .fs-field {
-    @apply flex items-center justify-between gap-2 py-[5px];
+    @apply flex items-center justify-between gap-2 py-[4px];
   }
 
   .fs-label {
-    @apply shrink-0 text-[11px] tracking-wide text-slate-500 dark:text-slate-400;
+    @apply shrink-0 text-[11px] text-[#5c606c] dark:text-[#969ba8];
   }
 
   .fs-input {
-    @apply h-7 w-full rounded border border-slate-300 bg-white px-2 text-right text-[12px] tabular-nums text-slate-800 outline-none transition
-      focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20
-      dark:border-slate-700 dark:bg-[#12151b] dark:text-slate-100 dark:focus:border-cyan-500;
+    @apply h-[26px] w-full rounded-[4px] border border-[#cfd2d9] bg-white px-2 text-right text-[11.5px] tabular-nums text-[#18191d] outline-none transition-colors
+      focus:border-[#2563eb]
+      dark:border-[#353944] dark:bg-[#17191e] dark:text-[#eceef2] dark:focus:border-[#3b82f6];
   }
 
   .fs-select {
-    @apply h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-[12px] text-slate-800 outline-none transition
-      focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20
-      dark:border-slate-700 dark:bg-[#12151b] dark:text-slate-100;
+    @apply h-[26px] w-full rounded-[4px] border border-[#cfd2d9] bg-white px-1.5 text-[11.5px] text-[#18191d] outline-none transition-colors
+      focus:border-[#2563eb]
+      dark:border-[#353944] dark:bg-[#17191e] dark:text-[#eceef2] dark:focus:border-[#3b82f6];
   }
 
   .fs-btn {
-    @apply inline-flex h-7 items-center justify-center gap-1.5 rounded border border-slate-300 bg-white px-2.5 text-[12px] font-medium text-slate-700
-      shadow-chip transition select-none
-      hover:border-slate-400 hover:bg-slate-50 active:translate-y-[0.5px]
-      disabled:cursor-not-allowed disabled:opacity-45
-      dark:border-slate-700 dark:bg-[#171a21] dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-[#1d2129];
+    @apply inline-flex h-[26px] items-center justify-center gap-1.5 rounded-[4px] border border-[#cfd2d9] bg-white px-2 text-[11.5px] font-medium text-[#22242a]
+      transition-colors select-none
+      hover:border-[#b2b7c2] hover:bg-[#f0f1f4]
+      disabled:cursor-not-allowed disabled:opacity-40
+      dark:border-[#353944] dark:bg-[#262930] dark:text-[#e2e5ec] dark:hover:border-[#4b5160] dark:hover:bg-[#2f333c];
   }
 
-  .fs-btn-accent {
-    @apply border-cyan-600 bg-cyan-600 text-white
-      hover:border-cyan-500 hover:bg-cyan-500
-      dark:border-cyan-600 dark:bg-cyan-600 dark:text-white dark:hover:border-cyan-500 dark:hover:bg-cyan-500;
+  .fs-btn-primary {
+    @apply border-[#2563eb] bg-[#2563eb] text-white
+      hover:border-[#1d4ed8] hover:bg-[#1d4ed8]
+      dark:border-[#2563eb] dark:bg-[#2563eb] dark:text-white dark:hover:border-[#3b82f6] dark:hover:bg-[#3b82f6];
+  }
+
+  .fs-btn-ghost {
+    @apply inline-flex h-[26px] items-center justify-center gap-1.5 rounded-[4px] border border-transparent bg-transparent px-2 text-[11.5px] font-medium text-[#4b4f5a]
+      transition-colors select-none
+      hover:bg-[#e8eaef] hover:text-[#18191d]
+      disabled:cursor-not-allowed disabled:opacity-35
+      dark:text-[#a2a7b4] dark:hover:bg-[#2a2e37] dark:hover:text-[#eceef2];
+  }
+
+  .fs-btn-ghost[data-active='true'] {
+    @apply border-[#2563eb]/30 bg-[#2563eb]/10 text-[#1d4ed8] dark:border-[#3b82f6]/40 dark:bg-[#2563eb]/20 dark:text-[#93c5fd];
   }
 
   .fs-seg {
-    @apply inline-flex items-center rounded border border-slate-300 bg-slate-100 p-[2px] dark:border-slate-700 dark:bg-[#12151b];
+    @apply inline-flex items-center rounded-[4px] border border-[#cfd2d9] bg-[#ebedf1] p-[2px] dark:border-[#353944] dark:bg-[#16181d];
   }
 
   .fs-seg-item {
-    @apply inline-flex h-6 min-w-[34px] items-center justify-center rounded-[3px] px-2 text-[11px] font-medium text-slate-600 transition
-      hover:text-slate-900
-      dark:text-slate-400 dark:hover:text-slate-100;
+    @apply inline-flex h-[22px] items-center justify-center rounded-[3px] px-2 text-[11px] font-medium text-[#5c606c] transition-colors
+      hover:text-[#18191d] dark:text-[#969ba8] dark:hover:text-[#eceef2];
   }
 
   .fs-seg-item[data-active='true'] {
-    @apply bg-white text-slate-900 shadow-chip dark:bg-[#252b35] dark:text-white;
+    @apply bg-white text-[#18191d] shadow-sm dark:bg-[#2f333d] dark:text-white;
   }
 
-  .fs-section-title {
-    @apply flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400;
+  .fs-slider {
+    @apply h-[3px] w-full cursor-pointer appearance-none rounded-sm bg-[#cfd2d9] accent-[#2563eb] disabled:opacity-40 dark:bg-[#383c48];
   }
 }
 
 @layer utilities {
-  .stage-grid {
-    background-image: radial-gradient(circle at 1px 1px, rgba(100, 116, 139, 0.34) 1px, transparent 0);
-    background-size: 16px 16px;
-  }
-
-  .dark .stage-grid {
-    background-image: radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.2) 1px, transparent 0);
-  }
-
   .checkerboard {
-    background-image: linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
-      linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
-      linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
-    background-size: 12px 12px;
-    background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+    background-color: #f0f1f4;
+    background-image:
+      linear-gradient(45deg, #dfe2e8 25%, transparent 25%),
+      linear-gradient(-45deg, #dfe2e8 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #dfe2e8 75%),
+      linear-gradient(-45deg, transparent 75%, #dfe2e8 75%);
+    background-size: 10px 10px;
+    background-position: 0 0, 0 5px, 5px -5px, -5px 0;
   }
-
   .dark .checkerboard {
-    background-image: linear-gradient(45deg, #262b34 25%, transparent 25%),
-      linear-gradient(-45deg, #262b34 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, #262b34 75%),
-      linear-gradient(-45deg, transparent 75%, #262b34 75%);
+    background-color: #20232a;
+    background-image:
+      linear-gradient(45deg, #2b2f38 25%, transparent 25%),
+      linear-gradient(-45deg, #2b2f38 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #2b2f38 75%),
+      linear-gradient(-45deg, transparent 75%, #2b2f38 75%);
   }
 }

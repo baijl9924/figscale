@@ -3,10 +3,6 @@ import type { FigureItem, MmRect, PanelSlot, ScaleBarConfig } from '../types'
 import { clamp } from '../lib/geometry'
 import { drawScaleBar, scaleBarLengthMM } from '../lib/scalebar'
 
-/**
- * 物理标尺叠加层：覆盖整块印刷画布，逐个面板按物理 mm 绘制标尺。
- * 标尺印刷长度由「物理长度 / 校准 × 面板显示缩放」推导，因此放大后长度自动变长、含义不变。
- */
 export function ScaleBarLayer({
   rects,
   panels,
@@ -27,7 +23,7 @@ export function ScaleBarLayer({
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
-    const ss = clamp(2600 / Math.max(1, Math.max(paperW, paperH)), 1.5, 3)
+    const ss = clamp(2400 / Math.max(1, Math.max(paperW, paperH)), 1.5, 3)
     const bw = Math.max(2, Math.round(paperW * ss))
     const bh = Math.max(2, Math.round(paperH * ss))
     if (canvas.width !== bw) canvas.width = bw
@@ -45,7 +41,14 @@ export function ScaleBarLayer({
       if (!rect || !panel) continue
       const figure = panel.figureId ? figureMap.get(panel.figureId) : undefined
       if (!figure || !panel.scaleBar.enabled || !figure.umPerPx) continue
-      const barMM = scaleBarLengthMM(panel.scaleBar, figure, rect, panel.fit, panel.viewport)
+      const barMM = scaleBarLengthMM(
+        panel.scaleBar,
+        figure,
+        rect,
+        panel.fit,
+        panel.viewport,
+        panel.adjustments,
+      )
       if (barMM <= 0) continue
       drawScaleBar(ctx, panel.scaleBar.lengthUM, barMM, rect, config, ss)
     }
@@ -54,7 +57,7 @@ export function ScaleBarLayer({
   return (
     <canvas
       ref={ref}
-      className="pointer-events-none absolute inset-0 z-[25] h-full w-full"
+      className="pointer-events-none absolute inset-0 z-[24] h-full w-full"
       style={{ width: '100%', height: '100%' }}
     />
   )
