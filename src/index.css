@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
 @layer base {
   html,
   body,
@@ -39,6 +44,26 @@
   textarea {
     font: inherit;
     color: inherit;
+  }
+
+  /* 统一键盘焦点环（仅键盘导航触发，不干扰鼠标点击） */
+  button:focus-visible,
+  [role='switch']:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  input[type='checkbox']:focus-visible,
+  input[type='range']:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 1px;
+  }
+  .dark button:focus-visible,
+  .dark [role='switch']:focus-visible,
+  .dark select:focus-visible,
+  .dark textarea:focus-visible,
+  .dark input[type='checkbox']:focus-visible,
+  .dark input[type='range']:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: 1px;
   }
 
   input[type='number']::-webkit-outer-spin-button,
@@ -112,7 +137,7 @@
   }
 
   .fs-input {
-    @apply h-[30px] w-full rounded-[7px] px-2.5 text-right font-mono text-[12px] font-medium tabular-nums text-[#14171f] outline-none transition-colors
+    @apply h-[30px] w-full rounded-[6px] px-2.5 text-right font-mono text-[12px] font-medium tabular-nums text-[#14171f] outline-none transition-colors
       dark:text-[#f0f3f8];
     background-color: #eceef3;
     border: 1px solid rgba(15, 18, 28, 0.08);
@@ -135,7 +160,7 @@
   }
 
   .fs-select {
-    @apply h-[30px] w-full rounded-[7px] px-2.5 text-[12px] font-medium text-[#14171f] outline-none transition-colors
+    @apply h-[30px] w-full rounded-[6px] px-2.5 text-[12px] font-medium text-[#14171f] outline-none transition-colors
       dark:text-[#f0f3f8];
     background-color: #eceef3;
     border: 1px solid rgba(15, 18, 28, 0.08);
@@ -147,10 +172,10 @@
     box-shadow: inset 0 1px 2.5px rgba(0, 0, 0, 0.65);
   }
 
-  /* 阳极氧化精加工按键：顶部微高光边 + 底部接地投影 + 轻压微沉手感 */
+  /* 阳极氧化精加工按键：显式过渡属性（不用 transition: all），含平滑轻压手感 */
   .fs-btn {
-    @apply inline-flex h-[30px] items-center justify-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium text-[#1f232d]
-      select-none transition-colors
+    @apply inline-flex h-[30px] items-center justify-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium text-[#1f232d]
+      select-none
       disabled:cursor-not-allowed disabled:opacity-40
       dark:text-[#e4e8f1];
     background: linear-gradient(180deg, #ffffff 0%, #f3f4f8 100%);
@@ -158,13 +183,19 @@
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.95),
       0 1px 2px rgba(15, 18, 28, 0.07);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      color 140ms ease,
+      box-shadow 140ms ease,
+      transform 120ms var(--ease-out);
   }
   .fs-btn:hover:not(:disabled) {
     background: linear-gradient(180deg, #ffffff 0%, #ebedf4 100%);
     border-color: rgba(15, 18, 28, 0.2);
   }
   .fs-btn:active:not(:disabled) {
-    transform: translateY(0.5px);
+    transform: translateY(0.5px) scale(0.985);
     box-shadow: inset 0 1px 2px rgba(15, 18, 28, 0.12);
   }
   .dark .fs-btn {
@@ -182,14 +213,32 @@
       0 2px 5px rgba(0, 0, 0, 0.55);
   }
   .dark .fs-btn:active:not(:disabled) {
-    transform: translateY(0.5px);
+    transform: translateY(0.5px) scale(0.985);
     background: #1a1e26;
     box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65);
   }
 
+  /* 明确激活态切换按钮（解决 B / 描边 / 文字 按钮背景被 .fs-btn 覆盖的优先级缺陷） */
+  .fs-btn[data-active='true'] {
+    color: #ffffff;
+    background: linear-gradient(180deg, #2b6ef2 0%, #1d5fe0 100%);
+    border-color: #1a54c9;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      0 1px 3px rgba(29, 95, 224, 0.28);
+  }
+  .dark .fs-btn[data-active='true'] {
+    color: #dbeafe;
+    background: linear-gradient(180deg, rgba(59, 130, 246, 0.34) 0%, rgba(37, 99, 235, 0.22) 100%);
+    border-color: rgba(96, 165, 250, 0.55);
+    box-shadow:
+      inset 0 1px 0 rgba(191, 219, 254, 0.22),
+      0 1px 3px rgba(0, 0, 0, 0.5);
+  }
+
   /* 一体化精细分割按键排（消除零碎小方块堆积感） */
   .fs-btn-group {
-    @apply inline-flex w-full overflow-hidden rounded-[7px];
+    @apply inline-flex w-full overflow-hidden rounded-[6px];
     border: 1px solid rgba(15, 18, 28, 0.12);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.95),
@@ -261,18 +310,24 @@
   }
 
   .fs-btn-ghost {
-    @apply inline-flex h-[30px] items-center justify-center gap-1.5 rounded-[7px] border border-transparent bg-transparent px-2 text-[12px] font-medium text-[#4d5361]
-      transition-colors select-none
+    @apply inline-flex h-[30px] items-center justify-center gap-1.5 rounded-[6px] border border-transparent bg-transparent px-2 text-[12px] font-medium text-[#4d5361]
+      select-none
       hover:bg-black/[0.05] hover:text-[#14171f]
       disabled:cursor-not-allowed disabled:opacity-35
       dark:text-[#969eb0] dark:hover:bg-white/[0.07] dark:hover:text-[#f2f4f8];
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      transform 120ms var(--ease-out);
   }
-
+  .fs-btn-ghost:active:not(:disabled) {
+    transform: scale(0.97);
+  }
   .fs-btn-ghost[data-active='true'] {
     @apply bg-[#14171f] text-white dark:bg-white/[0.12] dark:text-white;
   }
 
-  /* 凹槽 + 精加工凸起滑块分段器（激活项具有清晰立体高光与边界） */
+  /* 凹槽 + 精加工凸起滑块分段器 */
   .fs-seg {
     @apply inline-flex items-center rounded-[8px] p-[3px];
     background-color: #e9ebf0;
@@ -288,7 +343,7 @@
   }
 
   .fs-seg-item {
-    @apply inline-flex h-[25px] items-center justify-center rounded-[5.5px] px-2.5 text-[11.5px] font-medium text-[#5d6473] transition-colors
+    @apply inline-flex h-[24px] items-center justify-center rounded-[5px] px-2.5 text-[11.5px] font-medium text-[#5d6473] transition-colors
       hover:text-[#14171f] dark:text-[#868fa2] dark:hover:text-[#eef1f6];
   }
 
@@ -306,6 +361,23 @@
       inset 0 1px 0 rgba(255, 255, 255, 0.16),
       0 1px 3px rgba(0, 0, 0, 0.6),
       0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  /* CSS Grid 平滑手风琴折叠容器（零 JS 高度测量） */
+  .fs-accordion {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition:
+      grid-template-rows 180ms var(--ease-out),
+      opacity 160ms ease;
+  }
+  .fs-accordion[data-open='false'] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  .fs-accordion > div {
+    overflow: hidden;
   }
 
   /* 精密光学金属推子滑块 */
@@ -344,11 +416,9 @@
     box-shadow:
       inset 0 1px 0 #ffffff,
       0 1px 3px rgba(15, 18, 28, 0.28);
-    transition: transform 0.1s ease, border-color 0.1s ease;
-  }
-  .fs-slider:hover::-webkit-slider-thumb {
-    transform: scale(1.1);
-    border-color: #2563eb;
+    transition:
+      transform 120ms var(--ease-out),
+      border-color 120ms ease;
   }
   .dark .fs-slider::-webkit-slider-thumb {
     margin-top: -6px;
@@ -358,9 +428,15 @@
       inset 0 1px 0 #ffffff,
       0 1px 4px rgba(0, 0, 0, 0.75);
   }
-  .dark .fs-slider:hover::-webkit-slider-thumb {
-    transform: scale(1.1);
-    border-color: #60a5fa;
+  @media (hover: hover) and (pointer: fine) {
+    .fs-slider:hover::-webkit-slider-thumb {
+      transform: scale(1.1);
+      border-color: #2563eb;
+    }
+    .dark .fs-slider:hover::-webkit-slider-thumb {
+      transform: scale(1.1);
+      border-color: #60a5fa;
+    }
   }
   .fs-slider::-moz-range-track {
     height: 4px;
@@ -411,5 +487,23 @@
       linear-gradient(-45deg, #202430 25%, transparent 25%),
       linear-gradient(45deg, transparent 75%, #202430 75%),
       linear-gradient(-45deg, transparent 75%, #202430 75%);
+  }
+}
+
+/* 尊重系统「减弱动态效果」：保留透明度反馈，取消位移与缩放动画 */
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-popover-in,
+  .animate-toast-in {
+    animation-duration: 0.01ms !important;
+  }
+  .fs-accordion,
+  .fs-btn,
+  .fs-btn-ghost {
+    transition-duration: 0.01ms !important;
+  }
+  .fs-btn:active:not(:disabled),
+  .fs-btn-ghost:active:not(:disabled) {
+    transform: none !important;
   }
 }

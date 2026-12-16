@@ -171,7 +171,7 @@ export function TopBar({
             <span className="text-[13.5px] font-semibold tracking-[-0.02em] text-[#14171f] dark:text-[#f2f4f8]">
               图尺
             </span>
-            <span className="hidden font-mono text-[11px] font-medium tracking-[0.02em] text-[#7c8496] xl:inline dark:text-[#737c90]">
+            <span className="hidden text-[11px] font-medium tracking-[0.01em] text-[#7c8496] xl:inline dark:text-[#737c90]">
               FigScale
             </span>
           </div>
@@ -194,7 +194,7 @@ export function TopBar({
           </button>
 
           {openMenu === 'journal' ? (
-            <div className="studio-elevated absolute left-0 top-[36px] z-50 w-[264px] animate-fade-in rounded-[10px] border p-1.5 shadow-popover">
+            <div className="studio-elevated absolute left-0 top-[36px] z-50 w-[264px] origin-top-left animate-popover-in rounded-[10px] border p-1.5 shadow-popover">
               <div className="px-2.5 py-1.5 text-[10.5px] font-medium text-[#7c8290]">
                 期刊物理栏宽与最大页高红线
               </div>
@@ -359,7 +359,7 @@ export function TopBar({
           ) : null}
 
           {openMenu === 'vision' ? (
-            <div className="studio-elevated absolute right-0 top-[36px] z-50 w-[264px] animate-fade-in rounded-[10px] border p-2 shadow-popover">
+            <div className="studio-elevated absolute right-0 top-[36px] z-50 w-[264px] origin-top-right animate-popover-in rounded-[10px] border p-2 shadow-popover">
               <div className="mb-1.5 flex items-center justify-between px-1.5">
                 <span className="text-[11px] font-semibold text-[#14161c] dark:text-[#f2f4f8]">
                   光学与视觉核验模式
@@ -477,7 +477,7 @@ export function TopBar({
           </button>
 
           {openMenu === 'export' ? (
-            <div className="studio-elevated absolute right-0 top-[36px] z-50 w-[296px] animate-fade-in rounded-[10px] border p-3 shadow-popover">
+            <div className="studio-elevated absolute right-0 top-[36px] z-50 w-[296px] origin-top-right animate-popover-in rounded-[10px] border p-3 shadow-popover">
               <div className="flex items-center justify-between">
                 <span className="text-[11.5px] font-semibold text-[#14161c] dark:text-[#f2f4f8]">
                   本地离线出版导出

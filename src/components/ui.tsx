@@ -15,7 +15,6 @@ export function SectionBlock({
   children: ReactNode
 }) {
   const [open, setOpen] = useState(defaultOpen)
-  const visible = collapsible ? open : true
 
   return (
     <section className="border-b border-[#e8ebf1] px-3.5 py-3.5 dark:border-white/[0.06]">
@@ -23,8 +22,9 @@ export function SectionBlock({
         {collapsible ? (
           <button
             type="button"
+            aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="flex items-center gap-1.5 text-left text-[12px] font-semibold tracking-[-0.015em] text-[#181b24] transition-colors hover:text-[#1d5fe0] dark:text-[#eef1f6] dark:hover:text-white"
+            className="flex items-center gap-1.5 rounded-[4px] text-left text-[12px] font-semibold tracking-[-0.015em] text-[#181b24] transition-colors hover:text-[#1d5fe0] dark:text-[#eef1f6] dark:hover:text-white"
           >
             <ChevronDown
               size={13}
@@ -39,7 +39,15 @@ export function SectionBlock({
         )}
         {action}
       </div>
-      {visible ? <div className="mt-2.5 space-y-2">{children}</div> : null}
+      {collapsible ? (
+        <div className="fs-accordion" data-open={open}>
+          <div>
+            <div className="space-y-2 pt-2.5">{children}</div>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2.5 space-y-2">{children}</div>
+      )}
     </section>
   )
 }

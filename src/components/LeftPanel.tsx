@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Plus, ShieldAlert, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react'
+import { Plus, ShieldAlert, Trash2, Upload, Wand2 } from 'lucide-react'
 import {
   ASPECT_PRESETS,
   CUSTOM_JOURNAL_ID,
@@ -36,6 +36,49 @@ const COMPACT_SCENE_LABELS: Record<DemoSceneId, { short: string; tag: string }> 
   'split-channel': { short: 'PLOS 拆通道', tag: '单通道灰度' },
   'cell-blot-span': { short: 'Cell 通栏', tag: 'Blot+显微' },
   'integrity-audit': { short: '诚信排雷', tag: '查重+过曝' },
+}
+
+/** 12×12 结构微缩矢量图标（用真实版式几何取代无意义的装饰星星） */
+function SceneMiniIcon({ sceneId, active }: { sceneId: DemoSceneId; active: boolean }) {
+  if (sceneId === 'integrity-audit') {
+    return (
+      <ShieldAlert
+        size={12}
+        className={
+          active ? 'shrink-0 text-[#fca5a5]' : 'shrink-0 text-[#dc2626] dark:text-[#f87171]'
+        }
+      />
+    )
+  }
+  const tone = active
+    ? 'text-[#93c5fd]'
+    : 'text-[#7c8496] opacity-75 group-hover:opacity-100 dark:text-[#868fa2]'
+  if (sceneId === 'nature-hero') {
+    return (
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className={`shrink-0 ${tone}`} aria-hidden="true">
+        <rect x="0.75" y="1.25" width="6.25" height="9.5" rx="1" fill="currentColor" fillOpacity="0.32" stroke="currentColor" strokeWidth="1" />
+        <rect x="8.25" y="1.25" width="3" height="4" rx="0.8" stroke="currentColor" strokeWidth="1" />
+        <rect x="8.25" y="6.75" width="3" height="4" rx="0.8" stroke="currentColor" strokeWidth="1" />
+      </svg>
+    )
+  }
+  if (sceneId === 'split-channel') {
+    return (
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className={`shrink-0 ${tone}`} aria-hidden="true">
+        <rect x="0.75" y="2" width="2.75" height="8" rx="0.8" stroke="currentColor" strokeWidth="1" />
+        <rect x="4.6" y="2" width="2.75" height="8" rx="0.8" stroke="currentColor" strokeWidth="1" />
+        <rect x="8.5" y="2" width="2.75" height="8" rx="0.8" fill="currentColor" fillOpacity="0.32" stroke="currentColor" strokeWidth="1" />
+      </svg>
+    )
+  }
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className={`shrink-0 ${tone}`} aria-hidden="true">
+      <rect x="0.75" y="1.25" width="10.5" height="4" rx="0.9" fill="currentColor" fillOpacity="0.32" stroke="currentColor" strokeWidth="1" />
+      <rect x="0.75" y="6.75" width="2.8" height="4" rx="0.8" stroke="currentColor" strokeWidth="1" />
+      <rect x="4.6" y="6.75" width="2.8" height="4" rx="0.8" stroke="currentColor" strokeWidth="1" />
+      <rect x="8.45" y="6.75" width="2.8" height="4" rx="0.8" stroke="currentColor" strokeWidth="1" />
+    </svg>
+  )
 }
 
 /** 渲染跨越行列的极简版式 SVG 示意图 */
@@ -182,7 +225,7 @@ export function LeftPanel({
                   <div className="text-[12px] font-semibold text-[#181b24] dark:text-[#eef1f6]">
                     导入本地实验图
                   </div>
-                  <div className="truncate font-mono text-[10.5px] text-[#757d8f] dark:text-[#80889b]">
+                  <div className="truncate text-[10.5px] text-[#757d8f] dark:text-[#80889b]">
                     TIF · PNG · JPG · SVG
                   </div>
                 </div>
@@ -219,7 +262,6 @@ export function LeftPanel({
                 {DEMO_SCENES.map((scene) => {
                   const active = activeSceneId === scene.id
                   const meta = COMPACT_SCENE_LABELS[scene.id]
-                  const isAudit = scene.id === 'integrity-audit'
                   return (
                     <button
                       key={scene.id}
@@ -237,21 +279,7 @@ export function LeftPanel({
                         <span className="truncate text-[11.5px] font-semibold tracking-[-0.01em]">
                           {meta.short}
                         </span>
-                        {isAudit ? (
-                          <ShieldAlert
-                            size={12}
-                            className={
-                              active ? 'shrink-0 text-[#fca5a5]' : 'shrink-0 text-[#dc2626] dark:text-[#f87171]'
-                            }
-                          />
-                        ) : (
-                          <Sparkles
-                            size={11}
-                            className={
-                              active ? 'shrink-0 text-[#93c5fd]' : 'shrink-0 opacity-40 group-hover:opacity-80'
-                            }
-                          />
-                        )}
+                        <SceneMiniIcon sceneId={scene.id} active={active} />
                       </div>
                       <span
                         className={`mt-0.5 truncate text-[11px] font-normal ${

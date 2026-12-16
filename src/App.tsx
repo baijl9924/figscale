@@ -1534,7 +1534,7 @@ export default function App() {
       ) : null}
 
       {notice ? (
-        <div className="studio-elevated pointer-events-none fixed bottom-10 left-1/2 z-50 max-w-[480px] -translate-x-1/2 animate-fade-in rounded-[8px] border px-3.5 py-2 text-[11.5px] font-medium text-[#181a22] shadow-popover dark:text-[#eef0f4]">
+        <div className="studio-elevated pointer-events-none fixed bottom-10 left-1/2 z-50 max-w-[480px] -translate-x-1/2 animate-toast-in rounded-[8px] border px-3.5 py-2 text-[11.5px] font-medium text-[#181a22] shadow-popover dark:text-[#eef0f4]">
           {notice}
         </div>
       ) : null}

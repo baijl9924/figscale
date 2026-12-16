@@ -41,9 +41,19 @@ export default {
           from: { opacity: '0', transform: 'translateY(3px)' },
           to: { opacity: '1', transform: 'translateY(0)' },
         },
+        'popover-in': {
+          from: { opacity: '0', transform: 'scale(0.96) translateY(-2px)' },
+          to: { opacity: '1', transform: 'scale(1) translateY(0)' },
+        },
+        'toast-in': {
+          from: { opacity: '0', transform: 'translate(-50%, 6px) scale(0.97)' },
+          to: { opacity: '1', transform: 'translate(-50%, 0) scale(1)' },
+        },
       },
       animation: {
-        'fade-in': 'fade-in 0.14s cubic-bezier(0.16, 1, 0.3, 1)',
+        'fade-in': 'fade-in 0.14s cubic-bezier(0.23, 1, 0.32, 1)',
+        'popover-in': 'popover-in 0.16s cubic-bezier(0.23, 1, 0.32, 1)',
+        'toast-in': 'toast-in 0.18s cubic-bezier(0.23, 1, 0.32, 1)',
       },
     },
   },

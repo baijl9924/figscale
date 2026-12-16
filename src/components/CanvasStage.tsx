@@ -1639,24 +1639,25 @@ export function CanvasStage({
                       curtainDragRef.current = null
                     }}
                   >
-                    <div className="mx-auto h-full w-[2px] bg-[#2563eb] shadow-[0_0_0_1px_rgba(255,255,255,0.85)]" />
+                    <div className="mx-auto h-full w-[1.5px] bg-[#14171f] shadow-[0_0_0_1px_rgba(255,255,255,0.88)]" />
                     <div
-                      className="pointer-events-none absolute top-2 right-4 whitespace-nowrap rounded-[3px] bg-[#18191d]/85 px-1.5 py-0.5 text-[10px] font-medium text-white"
+                      className="pointer-events-none absolute right-4 top-2 whitespace-nowrap rounded-[5px] bg-[#11131a]/90 px-2 py-0.5 text-[10px] font-semibold text-white ring-1 ring-inset ring-white/15 shadow-sm"
                       style={{ transform: `scale(${1 / Math.max(0.45, view.zoom)})`, transformOrigin: 'right top' }}
                     >
                       原图
                     </div>
                     <div
-                      className="pointer-events-none absolute top-2 left-4 whitespace-nowrap rounded-[3px] bg-[#2563eb] px-1.5 py-0.5 text-[10px] font-medium text-white"
+                      className="pointer-events-none absolute left-4 top-2 whitespace-nowrap rounded-[5px] bg-[#1d5fe0] px-2 py-0.5 text-[10px] font-semibold text-white ring-1 ring-inset ring-white/20 shadow-sm"
                       style={{ transform: `scale(${1 / Math.max(0.45, view.zoom)})`, transformOrigin: 'left top' }}
                     >
                       {visionLabel}
                     </div>
                     <div
-                      className="absolute left-1/2 top-1/2 grid h-6 w-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-white bg-[#2563eb] text-[10px] font-bold text-white shadow"
+                      className="absolute left-1/2 top-1/2 flex h-[30px] w-[18px] items-center justify-center gap-[2.5px] rounded-[6px] border border-white/35 bg-gradient-to-b from-[#2b3140] to-[#171a23] shadow-[0_3px_10px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)]"
                       style={{ transform: `translate(-50%, -50%) scale(${1 / Math.max(0.5, view.zoom)})` }}
                     >
-                      ⇄
+                      <span className="h-[11px] w-[1.5px] rounded-full bg-white/85" />
+                      <span className="h-[11px] w-[1.5px] rounded-full bg-white/85" />
                     </div>
                   </div>
                 ) : null}
@@ -1664,16 +1665,21 @@ export function CanvasStage({
             ) : null}
           </div>
 
-          {/* 顶部工具模式轻提示条（仅在非选择模式下出现） */}
+          {/* 顶部工具模式轻提示胶囊（带 Esc 键帽与顶锚轻盈入场） */}
           {tool !== 'select' ? (
-            <div className="studio-elevated pointer-events-none absolute left-1/2 top-3 z-40 -translate-x-1/2 rounded-[4px] border px-3 py-1 text-[11px] font-medium text-[#18191d] shadow-popover dark:text-[#eceef2]">
-              {tool === 'calibrate'
-                ? '拉线校标尺：沿原图自带旧标尺拖动测距（按住 Shift 锁定水平/垂直 · Esc 退出）'
-                : tool === 'inset'
-                  ? '框选局部放大：在任意实验图面板上拖出 ROI 区域（Esc 退出）'
-                  : annotateKind === 'text'
-                    ? '矢量文字标注：在画布任意位置单击放置标签（Esc 退出）'
-                    : '矢量标注：在画布上按下并拖动绘制箭头或高亮框（Esc 退出）'}
+            <div className="studio-elevated pointer-events-none absolute left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-2 rounded-[8px] border px-3 py-1.5 text-[11.5px] font-medium text-[#181b24] shadow-popover dark:text-[#eef1f6]">
+              <span>
+                {tool === 'calibrate'
+                  ? '拉线校标尺：沿旧标尺拖动测距（按住 Shift 锁定水平/垂直）'
+                  : tool === 'inset'
+                    ? '框选局部放大：在任意实验图面板上拖出 ROI 区域'
+                    : annotateKind === 'text'
+                      ? '矢量文字标注：在画布任意位置单击放置标签'
+                      : '矢量标注：在画布上按下并拖动绘制箭头或高亮框'}
+              </span>
+              <kbd className="fs-well rounded-[4px] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#646b7a] dark:text-[#9ea7ba]">
+                Esc
+              </kbd>
             </div>
           ) : null}
 
@@ -1693,7 +1699,7 @@ export function CanvasStage({
           {/* 拉线或自动吸附完成后弹出的内联标尺物理长度校准气泡 */}
           {effectiveCalibPending && activeCalibFig && activeCalibPanel ? (
             <div
-              className="studio-elevated fixed z-50 w-[256px] rounded-[5px] border p-3 shadow-popover"
+              className="studio-elevated fixed z-50 w-[264px] origin-top-left animate-popover-in rounded-[10px] border p-3 shadow-popover"
               style={{
                 left: clamp(effectiveCalibPending.clientX + 12, 260, window.innerWidth - 280),
                 top: clamp(effectiveCalibPending.clientY - 24, 60, window.innerHeight - 210),
@@ -1701,10 +1707,10 @@ export function CanvasStage({
               onPointerDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold text-[#18191d] dark:text-[#f2f4f8]">
+                <span className="text-[12px] font-semibold text-[#181b24] dark:text-[#f2f4f8]">
                   {autoSnappedCalib ? '已自动吸附旧标尺' : '输入旧标尺真实长度'}
                 </span>
-                <span className="text-[10.5px] tabular-nums text-[#6b707d]">
+                <span className="font-mono text-[11px] font-medium tabular-nums text-[#70788a]">
                   {effectiveCalibPending.pxDist.toFixed(1)} px
                 </span>
               </div>

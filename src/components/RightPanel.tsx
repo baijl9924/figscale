@@ -276,7 +276,7 @@ export function RightPanel({
           作者人工核验确认清单
         </span>
         <span
-          className={`rounded-[4px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+          className={`rounded-[5px] px-1.5 py-0.5 text-[10.5px] font-semibold ${
             !automatedClean
               ? 'bg-[#dc2626]/15 text-[#dc2626] dark:text-[#fca5a5]'
               : allAuthorConfirmed
@@ -399,11 +399,8 @@ export function RightPanel({
                     />
                     <button
                       type="button"
-                      className={`fs-btn h-[28px] px-2.5 text-[11px] ${
-                        selectedAnnotation.bold
-                          ? 'bg-[#14161c] text-white dark:bg-white/[0.14] dark:text-white'
-                          : ''
-                      }`}
+                      data-active={Boolean(selectedAnnotation.bold)}
+                      className="fs-btn h-[30px] px-3 text-[11.5px] font-bold"
                       onClick={() =>
                         onAnnotationChange(selectedAnnotation.id, { bold: !selectedAnnotation.bold })
                       }
@@ -1057,13 +1054,10 @@ export function RightPanel({
             <SectionBlock
               title="面板标号样式"
               action={
-                <Segmented
-                  value={labelConfig.enabled ? 'on' : 'off'}
-                  onChange={(v) => onLabelConfigChange({ enabled: v === 'on' })}
-                  options={[
-                    { value: 'on', label: '显' },
-                    { value: 'off', label: '隐' },
-                  ]}
+                <Switch
+                  checked={labelConfig.enabled}
+                  onChange={(enabled) => onLabelConfigChange({ enabled })}
+                  ariaLabel="显示面板标号"
                 />
               }
             >
@@ -1110,11 +1104,8 @@ export function RightPanel({
                 />
                 <button
                   type="button"
-                  className={`fs-btn h-[28px] px-2.5 text-[11px] ${
-                    labelConfig.bold
-                      ? 'bg-[#14161c] text-white dark:bg-white/[0.14] dark:text-white'
-                      : ''
-                  }`}
+                  data-active={labelConfig.bold}
+                  className="fs-btn h-[30px] px-3 text-[11.5px] font-bold"
                   onClick={() => onLabelConfigChange({ bold: !labelConfig.bold })}
                 >
                   B
@@ -1153,13 +1144,10 @@ export function RightPanel({
             <SectionBlock
               title="全局标尺外观"
               action={
-                <Segmented
-                  value={scaleBarConfig.enabled ? 'on' : 'off'}
-                  onChange={(v) => onScaleBarConfigChange({ enabled: v === 'on' })}
-                  options={[
-                    { value: 'on', label: '显' },
-                    { value: 'off', label: '隐' },
-                  ]}
+                <Switch
+                  checked={scaleBarConfig.enabled}
+                  onChange={(enabled) => onScaleBarConfigChange({ enabled })}
+                  ariaLabel="显示全局标尺"
                 />
               }
             >
@@ -1187,11 +1175,8 @@ export function RightPanel({
                 />
                 <button
                   type="button"
-                  className={`fs-btn h-[28px] px-2.5 text-[11px] ${
-                    scaleBarConfig.outline
-                      ? 'bg-[#14161c] text-white dark:bg-white/[0.14] dark:text-white'
-                      : ''
-                  }`}
+                  data-active={scaleBarConfig.outline}
+                  className="fs-btn h-[30px] px-2.5 text-[11.5px]"
                   onClick={() => onScaleBarConfigChange({ outline: !scaleBarConfig.outline })}
                 >
                   描边
@@ -1209,11 +1194,8 @@ export function RightPanel({
                 />
                 <button
                   type="button"
-                  className={`fs-btn h-[28px] px-2.5 text-[11px] ${
-                    scaleBarConfig.showLabel
-                      ? 'bg-[#14161c] text-white dark:bg-white/[0.14] dark:text-white'
-                      : ''
-                  }`}
+                  data-active={scaleBarConfig.showLabel}
+                  className="fs-btn h-[30px] px-2.5 text-[11.5px]"
                   onClick={() => onScaleBarConfigChange({ showLabel: !scaleBarConfig.showLabel })}
                 >
                   文字
