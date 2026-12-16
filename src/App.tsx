@@ -59,6 +59,7 @@ import type {
 } from './types'
 import {
   defaultAdjustments,
+  defaultIntegrityChecklist,
   defaultLabelConfig,
   defaultPanelScaleBar,
   defaultScaleBarConfig,
@@ -108,6 +109,7 @@ function createEmptySheet(index: number): FigureSheet {
     insets: [],
     annotations: [],
     legendText: '',
+    checklist: defaultIntegrityChecklist(),
   }
 }
 
@@ -167,7 +169,16 @@ export default function App() {
     () => sheets.find((s) => s.id === activeSheetId) ?? sheets[0],
     [sheets, activeSheetId],
   )
-  const { layout, panels, labelConfig, scaleBarConfig, insets, annotations, legendText } = activeSheet
+  const {
+    layout,
+    panels,
+    labelConfig,
+    scaleBarConfig,
+    insets,
+    annotations,
+    legendText,
+    checklist,
+  } = activeSheet
 
   // 多图工作簿撤销 / 重做历史栈
   const pastRef = useRef<EditorSnapshot[]>([])
@@ -374,6 +385,24 @@ export default function App() {
   }, [editingSheetId, editingTitle])
 
   /* ---------------- 场景加载 / 本地导入 / 清空 ---------------- */
+  const handleVisionModeChange = useCallback(
+    (mode: VisionMode) => {
+      setVisionMode(mode)
+      // 仅当作者真实切换到色盲或灰度核验视图时，自动标记已执行色觉/灰度可读性核验
+      if (
+        mode === 'grayscale' ||
+        mode === 'deuteranopia' ||
+        mode === 'protanopia' ||
+        mode === 'tritanopia'
+      ) {
+        updateActiveSheet((s) =>
+          s.checklist.cvdChecked ? s : { ...s, checklist: { ...s.checklist, cvdChecked: true } },
+        )
+      }
+    },
+    [updateActiveSheet],
+  )
+
   const handleLoadScene = useCallback(
     async (sceneId: DemoSceneId) => {
       pushHistory()
@@ -830,6 +859,7 @@ export default function App() {
         insets: [],
         annotations: [],
         legendText: '',
+        checklist: defaultIntegrityChecklist(),
       }
 
       setSheets((prev) => [...prev, splitSheet])
@@ -977,7 +1007,7 @@ export default function App() {
       if (action.type === 'fix-cvd') {
         pushHistory()
         handlePanelAdjustmentsChange(action.panelId, { lut: 'magenta-cyan' })
-        setVisionMode('deuteranopia')
+        handleVisionModeChange('deuteranopia')
         setSplitCurtain(true)
         setSelectedPanelId(action.panelId)
         setNotice('已转为品红 / 青色盲安全通道，并开启绿盲分屏对比帘供核验')
@@ -1003,7 +1033,14 @@ export default function App() {
         handleSplitChannels(action.panelId)
       }
     },
-    [pushHistory, handlePanelAdjustmentsChange, panels, figureMap, handleSplitChannels],
+    [
+      pushHistory,
+      handlePanelAdjustmentsChange,
+      handleVisionModeChange,
+      panels,
+      figureMap,
+      handleSplitChannels,
+    ],
   )
 
   /* ---------------- 全格式出版级导出（TIFF / PDF / SVG / 审稿 HTML / PNG） ---------------- */
@@ -1053,7 +1090,8 @@ export default function App() {
           layout,
           panels,
           figureMap,
-          duplications: quality.duplications,
+          quality,
+          checklist,
         })
 
         if (format === 'pdf') {
@@ -1067,7 +1105,8 @@ export default function App() {
             dpi,
             legendText: legend,
             methodsDisclosure,
-            duplications: quality.duplications,
+            quality,
+            checklist,
           })
         } else {
           const canvas = renderFigureToCanvas(input, dpi)
@@ -1091,7 +1130,8 @@ export default function App() {
             annotations,
             legendText: legend,
             methodsDisclosure,
-            duplications: quality.duplications,
+            quality,
+            checklist,
           })
         }
         setNotice(
@@ -1114,7 +1154,8 @@ export default function App() {
       legendText,
       layout,
       activeSheet.title,
-      quality.duplications,
+      quality,
+      checklist,
     ],
   )
 
@@ -1211,7 +1252,7 @@ export default function App() {
         annotateKind={annotateKind}
         onAnnotateKindChange={setAnnotateKind}
         visionMode={visionMode}
-        onVisionModeChange={setVisionMode}
+        onVisionModeChange={handleVisionModeChange}
         splitCurtain={splitCurtain}
         onToggleSplitCurtain={() => setSplitCurtain((v) => !v)}
         canUndo={canUndo}
@@ -1410,6 +1451,10 @@ export default function App() {
           insets={insets}
           syncEnabled={syncEnabled}
           quality={quality}
+          checklist={checklist}
+          onChecklistChange={(patch) =>
+            updateActiveSheet((s) => ({ ...s, checklist: { ...s.checklist, ...patch } }))
+          }
           legendText={legendText}
           onLegendChange={(text) => updateActiveSheet((s) => ({ ...s, legendText: text }))}
           onStartCalibrate={() => setTool('calibrate')}

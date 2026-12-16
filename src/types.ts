@@ -266,6 +266,25 @@ export interface FigureAnnotation {
   bold?: boolean
 }
 
+/* ---------------- 作者学术诚信核验确认清单 ---------------- */
+
+export interface IntegrityChecklist {
+  /** 已完成色盲（Machado 2009）与黑白灰度可读性核验 */
+  cvdChecked: boolean
+  /** 已本地归档未裁切原始实验图与仪器元数据 */
+  rawArchived: boolean
+  /** 已人工复核全部面板来源、物理标尺与对照组处理一致性 */
+  ethicsVerified: boolean
+}
+
+export function defaultIntegrityChecklist(): IntegrityChecklist {
+  return {
+    cvdChecked: false,
+    rawArchived: false,
+    ethicsVerified: false,
+  }
+}
+
 /* ---------------- 多图工程页签（Fig 1 / Fig 2 / Fig S1） ---------------- */
 
 export interface FigureSheet {
@@ -278,6 +297,7 @@ export interface FigureSheet {
   insets: InsetBox[]
   annotations: FigureAnnotation[]
   legendText: string
+  checklist: IntegrityChecklist
 }
 
 export interface EditorSnapshot {

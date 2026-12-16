@@ -38,6 +38,7 @@ import type {
   FigureAnnotation,
   FigureItem,
   InsetBox,
+  IntegrityChecklist,
   LabelConfig,
   LayoutState,
   PanelAdjustments,
@@ -83,6 +84,8 @@ interface RightPanelProps {
   insets: InsetBox[]
   syncEnabled: boolean
   quality: QualityReport
+  checklist: IntegrityChecklist
+  onChecklistChange: (patch: Partial<IntegrityChecklist>) => void
   legendText: string
   onLegendChange: (text: string) => void
   onStartCalibrate: () => void
@@ -141,6 +144,8 @@ export function RightPanel({
   insets,
   syncEnabled,
   quality,
+  checklist,
+  onChecklistChange,
   legendText,
   onLegendChange,
   onStartCalibrate,
@@ -231,11 +236,82 @@ export function RightPanel({
           layout,
           panels,
           figureMap,
-          duplications: quality.duplications,
+          quality,
+          checklist,
         }),
       )
     }
   }
+
+  const checklistItems: Array<{
+    key: keyof IntegrityChecklist
+    label: string
+    sub: string
+  }> = [
+    {
+      key: 'cvdChecked',
+      label: '已完成色盲与黑白灰度可读性核验',
+      sub: '切过色盲/灰度核验视图自动勾选，也可人工确认',
+    },
+    {
+      key: 'rawArchived',
+      label: '已本地归档未裁切原图与元数据',
+      sub: '仅勾选后 Methods 与 provenance 才会声明原图已归档',
+    },
+    {
+      key: 'ethicsVerified',
+      label: '已人工复核面板来源、标尺与对照一致性',
+      sub: '自动检测不替代作者最终学术诚信把关',
+    },
+  ]
+
+  const allAuthorConfirmed =
+    checklist.cvdChecked && checklist.rawArchived && checklist.ethicsVerified
+  const automatedClean = quality.errorCount === 0 && quality.warnCount === 0
+
+  const renderChecklistBox = () => (
+    <div className="fs-well space-y-2 rounded-[8px] p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold text-[#181b24] dark:text-[#eef1f6]">
+          作者人工核验确认清单
+        </span>
+        <span
+          className={`rounded-[4px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+            !automatedClean
+              ? 'bg-[#dc2626]/15 text-[#dc2626] dark:text-[#fca5a5]'
+              : allAuthorConfirmed
+                ? 'bg-[#15803d]/15 text-[#15803d] dark:text-[#4ade80]'
+                : 'bg-[#d97706]/15 text-[#b45309] dark:text-[#fbbf24]'
+          }`}
+        >
+          {!automatedClean ? '存在自动预警' : allAuthorConfirmed ? '已核验就绪' : '待作者勾选'}
+        </span>
+      </div>
+      <div className="space-y-1.5">
+        {checklistItems.map((item) => (
+          <label
+            key={item.key}
+            className="flex cursor-pointer items-start gap-2 rounded-[6px] px-1.5 py-1 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
+          >
+            <input
+              type="checkbox"
+              checked={checklist[item.key]}
+              onChange={(e) => onChecklistChange({ [item.key]: e.target.checked })}
+              className="mt-0.5 shrink-0 rounded accent-[#2563eb]"
+            />
+            <span className="min-w-0">
+              <span className="block text-[11px] font-medium leading-snug text-[#181b24] dark:text-[#e6eaf2]">
+                {item.label}
+              </span>
+              <span className="block text-[10px] leading-snug text-[#70788a] dark:text-[#848da1]">
+                {item.sub}
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </div>
+  )
 
   const selectedLutDef = selectedPanel ? SCIENTIFIC_LUTS[selectedPanel.adjustments.lut] : null
 
@@ -1175,17 +1251,18 @@ export function RightPanel({
                 />
               }
             >
-              <div className="flex items-center gap-1.5">
+              {docMode === 'methods' ? renderChecklistBox() : null}
+              <div className="fs-btn-group">
                 <button
                   type="button"
-                  className="fs-btn h-[26px] flex-1 text-[10.5px]"
+                  className="flex-1 text-[11px]"
                   onClick={() => handleGenerateDoc('en')}
                 >
                   生成英文 ({docMode === 'legend' ? 'Legend' : 'Methods'})
                 </button>
                 <button
                   type="button"
-                  className="fs-btn h-[26px] flex-1 text-[10.5px]"
+                  className="flex-1 text-[11px]"
                   onClick={() => handleGenerateDoc('zh')}
                 >
                   生成中文
@@ -1200,9 +1277,9 @@ export function RightPanel({
                 placeholder={
                   docMode === 'legend'
                     ? '点击上方按钮，依据当前面板、标尺与放大倍数自动生成期刊规范 Figure Legend…'
-                    : '点击上方按钮，自动生成符合 QUAREP-LiMi 2023 规范的 Methods 图像处理与伦理披露声明…'
+                    : '请先按实际情况勾选上方核验清单，再生成如实反映当前状态的 Methods 图像处理与伦理披露声明…'
                 }
-                className="w-full resize-none rounded-[7px] bg-[#f1f2f5] p-2.5 text-[11px] leading-relaxed text-[#1c1f28] outline-none focus:bg-white focus:ring-1 focus:ring-[#2563eb] dark:bg-[#1a1d24] dark:text-[#dce0e8] dark:focus:bg-[#15181f] dark:focus:ring-[#3b82f6]"
+                className="fs-well w-full resize-none rounded-[7px] p-2.5 text-[11.5px] leading-relaxed text-[#1c1f28] outline-none focus:border-[#3b82f6] dark:text-[#dce0e8]"
               />
               <button
                 type="button"
@@ -1260,6 +1337,10 @@ export function RightPanel({
                   </div>
                 ))}
               </div>
+            </SectionBlock>
+
+            <SectionBlock title="投稿前人工核验签认">
+              {renderChecklistBox()}
             </SectionBlock>
 
             <SectionBlock title="遵循的学术规范">

@@ -148,6 +148,40 @@ export const LUT_LIST: LutDefinition[] = [
   SCIENTIFIC_LUTS.inferno,
 ]
 
+/** 统一物理毫米级色标条几何（画布预览 / PNG / TIFF / SVG / PDF 五端严格 1:1 一致） */
+export function computeColorbarBoxMM(rect: {
+  x: number
+  y: number
+  w: number
+  h: number
+}): { x: number; y: number; w: number; h: number; fontPt: number } {
+  const w = Math.min(2.8, Math.max(1.8, rect.w * 0.032))
+  const h = Math.min(Math.max(8, rect.h * 0.48), 24)
+  const x = rect.x + rect.w - 2.2 - w
+  const y = rect.y + Math.max(4.5, rect.h * 0.16)
+  return { x, y, w, h, fontPt: 5.5 }
+}
+
+/** 采样 LUT 渐变停点（供可编辑 SVG `<linearGradient>` 使用） */
+export function sampleLutStops(
+  lutId: ScientificLutId,
+  count = 17,
+): Array<{ offsetPct: number; rgb: string }> {
+  const def = SCIENTIFIC_LUTS[lutId]
+  if (!def?.table) return []
+  const stops: Array<{ offsetPct: number; rgb: string }> = []
+  const n = Math.max(2, count)
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1)
+    const idx = Math.min(255, Math.round(t * 255))
+    const r = def.table[idx * 3]
+    const g = def.table[idx * 3 + 1]
+    const b = def.table[idx * 3 + 2]
+    stops.push({ offsetPct: Math.round(t * 1000) / 10, rgb: `rgb(${r},${g},${b})` })
+  }
+  return stops
+}
+
 /** 在面板右内侧绘制精巧的科学色标条（Colorbar） */
 export function drawColorbar(
   ctx: CanvasRenderingContext2D,

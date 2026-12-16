@@ -2,11 +2,13 @@ import type {
   ComputedLayout,
   FigureItem,
   InsetBox,
+  IntegrityChecklist,
   LabelConfig,
   LayoutState,
   PanelSlot,
   ScaleBarConfig,
 } from '../types'
+import { defaultIntegrityChecklist } from '../types'
 import { SCIENTIFIC_LUTS } from './colormaps'
 import { scanPanelDuplications, type DuplicationMatch } from './forensics'
 import { insetEffectiveDpi, panelEffectiveDpi, round1 } from './geometry'
@@ -400,16 +402,20 @@ export function generateFigureLegend(params: {
 }
 
 /**
- * 一键生成可直接粘贴进 Nature / Science / Cell Methods 章节的图像伦理与处理披露声明（QUAREP-LiMi 2023）。
+ * 生成实事求是的 QUAREP-LiMi (2023) Methods 图像处理与学术诚信声明：
+ * - 严格区分「工具自动检测结果」与「作者人工核验确认项」，绝不替作者虚报未完成的色觉核验或原图归档；
+ * - 真实报告当前最低有效 DPI、非线性 Gamma、高光过曝预警与查重状态。
  */
 export function generateMethodsDisclosure(params: {
   lang: 'en' | 'zh'
   layout: LayoutState
   panels: PanelSlot[]
   figureMap: Map<string, FigureItem>
-  duplications?: DuplicationMatch[]
+  quality?: QualityReport
+  checklist?: IntegrityChecklist
 }): string {
   const { lang, layout, panels, figureMap } = params
+  const checklist = params.checklist ?? defaultIntegrityChecklist()
   const journal = findJournal(layout.journalId)
   const filled = panels.filter((p) => p.figureId && figureMap.has(p.figureId))
   const nonLinearPanels = filled.filter((p) => Math.abs(p.adjustments.gamma - 1) > 0.01)
@@ -417,43 +423,109 @@ export function generateMethodsDisclosure(params: {
   const usedLuts = Array.from(
     new Set(filled.map((p) => p.adjustments.lut).filter((l) => l !== 'none')),
   )
-  const dups = params.duplications ?? scanPanelDuplications(panels, figureMap)
+  const hasDemoSamples = filled.some((p) => figureMap.get(p.figureId!)?.origin === 'sample')
+  const dups = params.quality?.duplications ?? scanPanelDuplications(panels, figureMap)
+  const minDpi = params.quality?.minPanelDpi ?? null
+  const hasSaturationWarn = Boolean(params.quality?.items.some((i) => i.id.startsWith('sat-')))
+  const hasCvdConflict = Boolean(params.quality?.items.some((i) => i.id.startsWith('cvd-')))
 
   if (lang === 'en') {
+    const dpiDesc =
+      minDpi !== null
+        ? minDpi >= journal.minDpi
+          ? `effective resolution ≥${minDpi} DPI`
+          : `minimum effective resolution ${minDpi} DPI (below ${journal.minDpi} DPI journal target)`
+        : 'local physical layout'
+
     const linearPart =
       nonLinearPanels.length === 0
         ? 'Only global, linear display-range (min/max) adjustments and non-destructive cropping were applied across entire image frames (gamma = 1.0).'
-        : `Global display-range adjustments were applied; nonlinear gamma adjustments were used exclusively on panel(s) ${nonLinearPanels.map((p) => `${p.label} (γ=${p.adjustments.gamma.toFixed(2)})`).join(', ')} and preserved in the provenance log.`
+        : `Global display-range adjustments were applied; nonlinear gamma adjustments were used exclusively on panel(s) ${nonLinearPanels.map((p) => `${p.label} (γ=${p.adjustments.gamma.toFixed(2)})`).join(', ')} and recorded in the provenance log.`
+
+    const satPart = hasSaturationWarn
+      ? ' [Automated flag: highlight saturation clipping (>2.5% pixels at 255) detected on one or more panels; inspect in HiLo view before submission.]'
+      : ''
+
     const lockPart =
       lockedPanels.length >= 2
-        ? ` Matched linear display windows were locked identically across comparative panels (${lockedPanels.map((p) => p.label).join(', ')}).`
+        ? ` Matched display windows were locked identically across comparative panels (${lockedPanels.map((p) => p.label).join(', ')}).`
         : ''
-    const lutPart =
-      usedLuts.length > 0
-        ? ` Colorblind-accessible look-up tables (${usedLuts.map((l) => SCIENTIFIC_LUTS[l].short).join(', ')}) were verified using the Machado et al. (2009) CVD simulation model.`
-        : ' Color accessibility and grayscale legibility were verified using Machado et al. (2009) CVD simulation.'
+
+    const lutNames = usedLuts.map((l) => SCIENTIFIC_LUTS[l].short).join(', ')
+    const cvdPart = checklist.cvdChecked
+      ? usedLuts.length > 0
+        ? ` Colorblind-accessible look-up tables (${lutNames}) were applied, and the author confirmed color accessibility and grayscale legibility using Machado et al. (2009) CVD & BT.709 simulation.`
+        : ' The author confirmed color accessibility and grayscale legibility using Machado et al. (2009) CVD & BT.709 simulation.'
+      : usedLuts.length > 0
+        ? ` Look-up tables (${lutNames}) were applied. [Author confirmation pending: verify colorblind (Machado 2009) and grayscale legibility before submission${hasCvdConflict ? '; red-green conflict currently flagged' : ''}.]`
+        : ` [Author confirmation pending: verify colorblind (Machado 2009) and grayscale legibility before submission${hasCvdConflict ? '; red-green conflict currently flagged' : ''}.]`
+
     const dupPart =
       dups.length === 0
-        ? 'All panels passed pre-submission automated duplication/overlap screening, and unmodified source images with SHA-256 provenance records are archived.'
-        : `NOTE: Local pre-submission duplication screening flagged ${dups.length} unresolved conflict(s) (${dups.map((d) => `${d.panelALabel}/${d.panelBLabel}`).join(', ')}); verify and resolve raw source files prior to journal submission.`
-    return `Figure Assembly & Image Processing. Multi-panel figures were assembled locally without cloud transmission using FigScale v3 at ${journal.enLabel} dimensions (${round1(layout.widthMM)} mm width, ≥300 DPI). ${linearPart}${lockPart}${lutPart} ${dupPart}`
+        ? filled.length >= 2
+          ? ' Local pre-submission automated screening (8-pose geometric & sliding-window overlap) flagged 0 duplication conflicts.'
+          : ''
+        : ` [UNRESOLVED: Automated local screening flagged ${dups.length} potential panel duplication/overlap conflict(s) (${dups.map((d) => `${d.panelALabel}/${d.panelBLabel}`).join(', ')}); resolve before submission.]`
+
+    const archivePart = checklist.rawArchived
+      ? hasDemoSamples
+        ? ' The author confirms unmodified source files and SHA-256 provenance records are archived (note: figure currently includes built-in procedural sample image(s)).'
+        : ' The author confirms unmodified original source images and SHA-256 provenance records are archived locally.'
+      : ' [Author confirmation pending: archive unmodified original source images and export provenance.json.]'
+
+    const signoffPart = checklist.ethicsVerified
+      ? ''
+      : ' [Author confirmation pending: review panel provenance, physical scale bars, and control/treatment consistency.]'
+
+    return `Figure Assembly & Image Processing. Multi-panel figures were assembled locally offline using FigScale v3 at ${journal.enLabel} dimensions (${round1(layout.widthMM)} mm width, ${dpiDesc}). ${linearPart}${satPart}${lockPart}${cvdPart}${dupPart}${archivePart}${signoffPart}`
   }
 
-  const linearPart =
+  const dpiDescZh =
+    minDpi !== null
+      ? minDpi >= journal.minDpi
+        ? `最低有效分辨率 ${minDpi} DPI`
+        : `当前最低有效分辨率 ${minDpi} DPI（低于 ${journal.minDpi} DPI 印刷要求）`
+      : '按期刊物理栏宽排版'
+
+  const linearPartZh =
     nonLinearPanels.length === 0
       ? '所有面板仅执行全图非破坏性线性显示窗（Min/Max）调节与无损裁切（Gamma = 1.0）。'
       : `图像采用全图非破坏性调节；其中面板 ${nonLinearPanels.map((p) => `${p.label}（γ=${p.adjustments.gamma.toFixed(2)}）`).join('、')} 应用了非线性 Gamma 并在溯源日志中如实记录。`
-  const lockPart =
+
+  const satPartZh = hasSaturationWarn
+    ? '【自动预警：检测到部分面板存在 >2.5% 高光饱和截断，建议投稿前通过 HiLo 视图核验。】'
+    : ''
+
+  const lockPartZh =
     lockedPanels.length >= 2
-      ? `对照组与实验组面板（${lockedPanels.map((p) => p.label).join('、')}）已通过公平锁采用完全一致的线性显示窗口。`
+      ? `对照组与实验组面板（${lockedPanels.map((p) => p.label).join('、')}）已通过公平锁采用一致的显示窗口。`
       : ''
-  const lutPart =
-    usedLuts.length > 0
-      ? `采用色觉友好科学色表（${usedLuts.map((l) => SCIENTIFIC_LUTS[l].short).join('、')}）并通过 Machado (2009) 色盲与灰度盲审核验。`
-      : '全部子图已通过 Machado (2009) 色盲模拟与黑白盲审核验。'
-  const dupPart =
+
+  const lutNamesZh = usedLuts.map((l) => SCIENTIFIC_LUTS[l].short).join('、')
+  const cvdPartZh = checklist.cvdChecked
+    ? usedLuts.length > 0
+      ? `采用科学色表（${lutNamesZh}），作者已确认完成 Machado (2009) 色盲与 BT.709 灰度盲审核验。`
+      : '作者已确认完成 Machado (2009) 色盲模拟与 BT.709 灰度盲审核验。'
+    : usedLuts.length > 0
+      ? `已选用科学色表（${lutNamesZh}）。【待作者确认：尚未勾选完成色盲（Machado 2009）与黑白灰度核验${hasCvdConflict ? '，且当前存在红绿通道冲突' : ''}。】`
+      : `【待作者确认：尚未勾选完成色盲（Machado 2009）与黑白灰度核验${hasCvdConflict ? '，且当前存在红绿通道冲突' : ''}。】`
+
+  const dupPartZh =
     dups.length === 0
-      ? '全图已通过本地 8 姿态重复与局部视野重叠自查，原始未裁切图像及 SHA-256 溯源清单均已完整留存。'
-      : `注意：本地防误贴自查检出 ${dups.length} 处未解决的疑似重复或视野重叠（${dups.map((d) => `${d.panelALabel}/${d.panelBLabel}`).join('、')}），请在投稿前核实并替换对应原始数据。`
-  return `图像组图与处理披露：多面板科研插图使用本地离线工具 FigScale v3 按 ${journal.label} 物理栏宽（${round1(layout.widthMM)} mm，≥300 DPI）组装。${linearPart}${lockPart}${lutPart}${dupPart}`
+      ? filled.length >= 2
+        ? '本地 8 姿态几何与滑窗重叠自动自查未检出重复冲突（自动筛查仅作辅助，不替代人工复核）。'
+        : ''
+      : `【未解决冲突：本地防误贴自查检出 ${dups.length} 处疑似重复或视野重叠（${dups.map((d) => `${d.panelALabel}/${d.panelBLabel}`).join('、')}），请投稿前务必核实替换。】`
+
+  const archivePartZh = checklist.rawArchived
+    ? hasDemoSamples
+      ? '作者已确认本地归档未裁切原图与 SHA-256 溯源记录（注：当前画布含内置演示示例图）。'
+      : '作者已确认本地完整归档未裁切原始实验图与 SHA-256 溯源清单。'
+    : '【待作者确认：投稿前请确认已本地归档未裁切原始实验图像及 provenance.json。】'
+
+  const signoffPartZh = checklist.ethicsVerified
+    ? ''
+    : '【待作者确认：请最终人工复核各面板数据来源、物理标尺与对照组处理一致性。】'
+
+  return `图像组图与处理披露：多面板科研插图使用本地离线工具 FigScale v3 按 ${journal.label} 物理栏宽（${round1(layout.widthMM)} mm，${dpiDescZh}）组装。${linearPartZh}${satPartZh}${lockPartZh}${cvdPartZh}${dupPartZh}${archivePartZh}${signoffPartZh}`
 }

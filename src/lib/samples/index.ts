@@ -8,6 +8,7 @@ import type {
 } from '../../types'
 import {
   defaultAdjustments,
+  defaultIntegrityChecklist,
   defaultLabelConfig,
   defaultPanelScaleBar,
   defaultScaleBarConfig,
@@ -255,6 +256,7 @@ export function buildDemoSheet(
         insets,
         annotations,
         legendText: '',
+        checklist: defaultIntegrityChecklist(),
       },
     }
   }
@@ -294,6 +296,7 @@ export function buildDemoSheet(
         insets: [],
         annotations: [],
         legendText: '',
+        checklist: defaultIntegrityChecklist(),
       },
     }
   }
@@ -327,6 +330,7 @@ export function buildDemoSheet(
         insets: [],
         annotations: [],
         legendText: '',
+        checklist: defaultIntegrityChecklist(),
       },
     }
   }
@@ -370,6 +374,7 @@ export function buildDemoSheet(
       insets: [],
       annotations: [],
       legendText: '',
+      checklist: defaultIntegrityChecklist(),
     },
   }
 }

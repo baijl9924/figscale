@@ -4,16 +4,19 @@ import type {
   FigureItem,
   FigureSheet,
   InsetBox,
+  IntegrityChecklist,
   LabelConfig,
   LayoutState,
   MmRect,
   PanelSlot,
   ScaleBarConfig,
+  ScientificLutId,
 } from '../types'
+import { defaultIntegrityChecklist } from '../types'
 import { drawAnnotation } from './annotations'
 import { createCanvas, ctx2d, drawViewport, makeThumbnail } from './canvas'
-import { drawColorbar, SCIENTIFIC_LUTS } from './colormaps'
-import type { DuplicationMatch } from './forensics'
+import { computeColorbarBoxMM, drawColorbar, sampleLutStops, SCIENTIFIC_LUTS } from './colormaps'
+import type { QualityReport } from './quality'
 import { mmToPx, MM_PER_INCH, round1 } from './geometry'
 import { detectInstrumentStrip, getProcessedCanvas } from './imageProcessing'
 import {
@@ -53,7 +56,7 @@ export function exportPixelSize(
   }
 }
 
-/** 绘制面板右上角通道/实验短标签（如 Split Channels 自动生成的 "Nuclei (Ch1)"） */
+/** 绘制面板右上角通道/实验短标签（支持中英文与希腊符号） */
 export function drawPanelHeaderTag(
   ctx: CanvasRenderingContext2D,
   tag: string,
@@ -63,7 +66,7 @@ export function drawPanelHeaderTag(
   const px = (mm: number) => mmToPx(mm) * supersample
   const fontPx = 6.8 * PT_TO_PX * supersample
   ctx.save()
-  ctx.font = `700 ${fontPx}px Arial, Helvetica, sans-serif`
+  ctx.font = `700 ${fontPx}px Arial, "PingFang SC", "Microsoft YaHei", Helvetica, sans-serif`
   const tw = ctx.measureText(tag).width
   const padX = px(1.1)
   const padY = px(0.65)
@@ -105,11 +108,16 @@ export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTM
     ctx.restore()
 
     if (panel.adjustments.showColorbar && SCIENTIFIC_LUTS[panel.adjustments.lut]?.table) {
-      const cbW = px(2.6)
-      const cbH = px(Math.min(rect.h * 0.48, 22))
-      const cbX = px(rect.x + rect.w) - px(2.2) - cbW
-      const cbY = px(rect.y) + px(rect.h * 0.16)
-      drawColorbar(ctx, panel.adjustments.lut, cbX, cbY, cbW, cbH, 5.5 * PT_TO_PX * supersample)
+      const cb = computeColorbarBoxMM(rect)
+      drawColorbar(
+        ctx,
+        panel.adjustments.lut,
+        px(cb.x),
+        px(cb.y),
+        px(cb.w),
+        px(cb.h),
+        cb.fontPt * PT_TO_PX * supersample,
+      )
     }
 
     if (panel.headerTag?.trim()) {
@@ -378,15 +386,50 @@ function svgScaleBarMarkup(
   return parts.join('')
 }
 
+/** 区分 CJK 宽字符与拉丁字符估算文本毫米宽度（确保 SVG 中文短签底框不溢出） */
+function estimateTextWidthMM(text: string, fontMM: number): number {
+  let width = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    width += code > 0x2e80 ? fontMM * 1.04 : fontMM * 0.58
+  }
+  return width
+}
+
 /** 生成完全符合物理毫米坐标、可在 Illustrator / Inkscape 中独立编辑每一层的出版级 SVG */
 export function buildEditableSvg(input: FigureRenderInput, dpi: number): string {
   const { canvasW, canvasH, rects, panels, figureMap, labelConfig, scaleBarConfig, insets, annotations } = input
+  const colorbarEntries: Array<{ idx: number; label: string; lut: ScientificLutId; rect: MmRect }> = []
+  panels.forEach((panel, idx) => {
+    const rect = rects[idx]
+    const fig = panel.figureId ? figureMap.get(panel.figureId) : undefined
+    if (rect && fig && panel.adjustments.showColorbar && SCIENTIFIC_LUTS[panel.adjustments.lut]?.table) {
+      colorbarEntries.push({ idx, label: panel.label, lut: panel.adjustments.lut, rect })
+    }
+  })
+
   const lines: string[] = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" width="${round1(canvasW)}mm" height="${round1(canvasH)}mm" viewBox="0 0 ${canvasW.toFixed(3)} ${canvasH.toFixed(3)}">`,
+  ]
+
+  if (colorbarEntries.length > 0) {
+    lines.push(`  <defs>`)
+    for (const entry of colorbarEntries) {
+      const stops = sampleLutStops(entry.lut, 17)
+      lines.push(`    <linearGradient id="lut-grad-${entry.idx}" x1="0" y1="1" x2="0" y2="0">`)
+      for (const s of stops) {
+        lines.push(`      <stop offset="${s.offsetPct}%" stop-color="${s.rgb}"/>`)
+      }
+      lines.push(`    </linearGradient>`)
+    }
+    lines.push(`  </defs>`)
+  }
+
+  lines.push(
     `  <rect width="100%" height="100%" fill="#ffffff"/>`,
     `  <g id="layer-panels">`,
-  ]
+  )
 
   panels.forEach((panel, idx) => {
     const rect = rects[idx]
@@ -397,19 +440,39 @@ export function buildEditableSvg(input: FigureRenderInput, dpi: number): string 
       `    <g id="panel-${escXml(panel.label)}">`,
       `      <image x="${rect.x.toFixed(3)}" y="${rect.y.toFixed(3)}" width="${rect.w.toFixed(3)}" height="${rect.h.toFixed(3)}" href="${href}" preserveAspectRatio="none"/>`,
     )
-    if (panel.headerTag?.trim()) {
+    const tag = panel.headerTag?.trim()
+    if (tag) {
       const fmm = 6.8 * PT_TO_MM
-      const tw = panel.headerTag.trim().length * fmm * 0.58 + 2.2
+      const tw = estimateTextWidthMM(tag, fmm) + 2.2
+      const bh = fmm + 1.3
       const bx = rect.x + rect.w - 1.2 - tw
       const by = rect.y + 1.2
       lines.push(
-        `      <rect x="${bx.toFixed(3)}" y="${by.toFixed(3)}" width="${tw.toFixed(3)}" height="${(fmm + 1.2).toFixed(3)}" fill="rgba(15,17,22,0.72)"/>`,
-        `      <text x="${(bx + 1.1).toFixed(3)}" y="${(by + fmm + 0.1).toFixed(3)}" font-family="Arial, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="700" fill="#ffffff">${escXml(panel.headerTag.trim())}</text>`,
+        `      <rect x="${bx.toFixed(3)}" y="${by.toFixed(3)}" width="${tw.toFixed(3)}" height="${bh.toFixed(3)}" fill="rgba(15,17,22,0.72)"/>`,
+        `      <text x="${(bx + 1.1).toFixed(3)}" y="${(by + fmm + 0.15).toFixed(3)}" font-family="Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="${fmm.toFixed(3)}" font-weight="700" fill="#ffffff">${escXml(tag)}</text>`,
       )
     }
     lines.push(`    </g>`)
   })
   lines.push(`  </g>`)
+
+  // Colorbars layer（矢量线性渐变色标条，与画布 / PNG / PDF 1:1 一致）
+  if (colorbarEntries.length > 0) {
+    lines.push(`  <g id="layer-colorbars">`)
+    for (const entry of colorbarEntries) {
+      const cb = computeColorbarBoxMM(entry.rect)
+      const fmm = cb.fontPt * PT_TO_MM
+      const labelX = cb.x - 0.85
+      lines.push(
+        `    <g class="colorbar" id="colorbar-${escXml(entry.label)}">`,
+        `      <rect x="${cb.x.toFixed(3)}" y="${cb.y.toFixed(3)}" width="${cb.w.toFixed(3)}" height="${cb.h.toFixed(3)}" fill="url(#lut-grad-${entry.idx})" stroke="rgba(255,255,255,0.88)" stroke-width="0.24"/>`,
+        `      <text x="${labelX.toFixed(3)}" y="${(cb.y + fmm * 0.85).toFixed(3)}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="700" fill="#ffffff" stroke="rgba(0,0,0,0.85)" stroke-width="0.28" paint-order="stroke">Max</text>`,
+        `      <text x="${labelX.toFixed(3)}" y="${cb.y + cb.h}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="700" fill="#ffffff" stroke="rgba(0,0,0,0.85)" stroke-width="0.28" paint-order="stroke">Min</text>`,
+        `    </g>`,
+      )
+    }
+    lines.push(`  </g>`)
+  }
 
   // Scale bars layer
   if (scaleBarConfig.enabled) {
@@ -574,9 +637,22 @@ export function downloadReviewerHtml(params: {
   dpi: number
   legendText: string
   methodsDisclosure: string
-  duplications: DuplicationMatch[]
+  quality: QualityReport
+  checklist: IntegrityChecklist
 }): void {
-  const { sheetTitle, input, legendText, methodsDisclosure, duplications } = params
+  const { sheetTitle, input, legendText, methodsDisclosure, quality, checklist } = params
+  const duplications = quality.duplications
+  const automatedOk = quality.errorCount === 0 && quality.warnCount === 0
+  const authorDone = checklist.cvdChecked && checklist.rawArchived && checklist.ethicsVerified
+  const statusBanner =
+    duplications.length > 0
+      ? `FLAG · ${duplications.length} Duplication Conflict(s) Detected`
+      : !automatedOk
+        ? `REVIEW · ${quality.errorCount} Error(s), ${quality.warnCount} Warning(s) Flagged`
+        : authorDone
+          ? 'VERIFIED · Automated Checks Passed & Author Confirmed'
+          : 'PENDING · Automated Checks Passed (Awaiting Author Checklist Sign-Off)'
+  const statusClass = duplications.length > 0 || !automatedOk ? 'err' : authorDone ? 'ok' : ''
   const finalCanvas = renderFigureToCanvas(input, 220)
   const finalUrl = finalCanvas.toDataURL('image/png')
 
@@ -641,8 +717,8 @@ export function downloadReviewerHtml(params: {
     <h1>${escXml(sheetTitle)} · Reviewer Source-Data &amp; Integrity Package</h1>
     <div class="meta">Generated locally offline by FigScale v3 · ${round1(input.canvasW)} × ${round1(input.canvasH)} mm · ${new Date().toISOString()}</div>
   </div>
-  <div class="meta ${duplications.length === 0 ? 'ok' : 'err'}">
-    ${duplications.length === 0 ? 'PASS · Duplication / Overlap Forensics (0 conflicts)' : `FLAG · ${duplications.length} Duplication Conflict(s) Detected`}
+  <div class="meta ${statusClass}">
+    ${escXml(statusBanner)}
   </div>
 </header>
 <main>
@@ -764,11 +840,89 @@ function drawPdfScaleBar(
   }
 }
 
-export async function downloadFigurePdf(
-  input: FigureRenderInput,
-  dpi: number,
-  prefix = 'figscale',
-): Promise<void> {
+function drawPdfColorbar(
+  doc: jsPDF,
+  lutId: ScientificLutId,
+  cb: { x: number; y: number; w: number; h: number; fontPt: number },
+): void {
+  const def = SCIENTIFIC_LUTS[lutId]
+  if (!def?.table) return
+  const slices = 64
+  for (let i = 0; i < slices; i++) {
+    const idx = Math.min(255, Math.round(((slices - 1 - i) / Math.max(1, slices - 1)) * 255))
+    const r = def.table[idx * 3]
+    const g = def.table[idx * 3 + 1]
+    const b = def.table[idx * 3 + 2]
+    const sy = cb.y + (i / slices) * cb.h
+    const sh = cb.h / slices + 0.06
+    doc.setFillColor(r, g, b)
+    doc.rect(cb.x, sy, cb.w, sh, 'F')
+  }
+  doc.setDrawColor(255, 255, 255)
+  doc.setLineWidth(0.24)
+  doc.rect(cb.x, cb.y, cb.w, cb.h, 'S')
+
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(cb.fontPt)
+  const fmm = cb.fontPt * PT_TO_MM
+  const maxW = doc.getTextWidth('Max')
+  const minW = doc.getTextWidth('Min')
+  const maxX = cb.x - 0.85 - maxW
+  const maxY = cb.y + fmm * 0.82
+  const minX = cb.x - 0.85 - minW
+  const minY = cb.y + cb.h
+
+  const drawOutlinedText = (txt: string, tx: number, ty: number) => {
+    doc.setTextColor(0, 0, 0)
+    for (const [ox, oy] of [
+      [-0.12, 0],
+      [0.12, 0],
+      [0, -0.12],
+      [0, 0.12],
+    ]) {
+      doc.text(txt, tx + ox, ty + oy)
+    }
+    doc.setTextColor(255, 255, 255)
+    doc.text(txt, tx, ty)
+  }
+
+  drawOutlinedText('Max', maxX, maxY)
+  drawOutlinedText('Min', minX, minY)
+}
+
+function renderUnicodeHeaderTagTile(
+  tag: string,
+): { dataUrl: string; widthMM: number; heightMM: number } {
+  const ss = 600 / 96
+  const fontPx = 6.8 * PT_TO_PX * ss
+  const font = `700 ${fontPx}px "PingFang SC", "Microsoft YaHei", Arial, sans-serif`
+  const probe = ctx2d(createCanvas(4, 4))
+  probe.font = font
+  const twPx = probe.measureText(tag).width
+  const padXPx = mmToPx(1.1) * ss
+  const padYPx = mmToPx(0.65) * ss
+  const boxWPx = Math.max(4, Math.ceil(twPx + padXPx * 2))
+  const boxHPx = Math.max(4, Math.ceil(fontPx + padYPx * 1.6))
+
+  const tile = createCanvas(boxWPx, boxHPx)
+  const ctx = ctx2d(tile)
+  ctx.fillStyle = 'rgba(15, 17, 22, 0.78)'
+  ctx.fillRect(0, 0, boxWPx, boxHPx)
+  ctx.font = font
+  ctx.fillStyle = '#ffffff'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(tag, padXPx, boxHPx / 2 + fontPx * 0.04)
+
+  const pxPerMM = mmToPx(1) * ss
+  return {
+    dataUrl: tile.toDataURL('image/png'),
+    widthMM: boxWPx / pxPerMM,
+    heightMM: boxHPx / pxPerMM,
+  }
+}
+
+export async function buildFigurePdf(input: FigureRenderInput, dpi: number): Promise<jsPDF> {
   const { jsPDF: JsPDF } = await import('jspdf')
   const { canvasW, canvasH, rects, panels, figureMap, labelConfig, scaleBarConfig, insets, annotations } = input
   const orientation = canvasW >= canvasH ? 'landscape' : 'portrait'
@@ -789,19 +943,30 @@ export async function downloadFigurePdf(
     const href = panelTileDataUrl(panel, figure, rect, dpi)
     doc.addImage(href, 'PNG', rect.x, rect.y, rect.w, rect.h, undefined, 'FAST')
 
-    if (panel.headerTag?.trim() && isLatin1(panel.headerTag.trim())) {
-      const tag = panel.headerTag.trim()
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(6.8)
-      const tw = doc.getTextWidth(tag)
-      const bw = tw + 2.2
-      const bh = 3.2
-      const bx = rect.x + rect.w - 1.2 - bw
-      const by = rect.y + 1.2
-      doc.setFillColor(15, 17, 22)
-      doc.rect(bx, by, bw, bh, 'F')
-      doc.setTextColor(255, 255, 255)
-      doc.text(tag, bx + 1.1, by + 2.3)
+    if (panel.adjustments.showColorbar && SCIENTIFIC_LUTS[panel.adjustments.lut]?.table) {
+      drawPdfColorbar(doc, panel.adjustments.lut, computeColorbarBoxMM(rect))
+    }
+
+    const tag = panel.headerTag?.trim()
+    if (tag) {
+      if (isLatin1(tag)) {
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(6.8)
+        const tw = doc.getTextWidth(tag)
+        const bw = tw + 2.2
+        const bh = 3.2
+        const bx = rect.x + rect.w - 1.2 - bw
+        const by = rect.y + 1.2
+        doc.setFillColor(15, 17, 22)
+        doc.rect(bx, by, bw, bh, 'F')
+        doc.setTextColor(255, 255, 255)
+        doc.text(tag, bx + 1.1, by + 2.3)
+      } else {
+        const tile = renderUnicodeHeaderTagTile(tag)
+        const bx = rect.x + rect.w - 1.2 - tile.widthMM
+        const by = rect.y + 1.2
+        doc.addImage(tile.dataUrl, 'PNG', bx, by, tile.widthMM, tile.heightMM, undefined, 'FAST')
+      }
     }
   })
 
@@ -933,9 +1098,14 @@ export async function downloadFigurePdf(
         doc.text(txt, ann.x1MM, ty)
       } else {
         const ss = 600 / 96
-        const tmp = createCanvas(Math.round(mmToPx(60) * ss), Math.round(mmToPx(14) * ss))
+        const fontPx = fontPt * PT_TO_PX * ss
+        const probe = ctx2d(createCanvas(4, 4))
+        probe.font = `${ann.bold ? 700 : 500} ${fontPx}px Arial, "PingFang SC", "Microsoft YaHei", sans-serif`
+        const wMM = Math.max(8, probe.measureText(txt).width / (mmToPx(1) * ss) + 3)
+        const hMM = Math.max(5, fontPt * PT_TO_MM * 1.6 + 2)
+        const tmp = createCanvas(Math.ceil(mmToPx(wMM) * ss), Math.ceil(mmToPx(hMM) * ss))
         drawAnnotation(ctx2d(tmp), { ...ann, x1MM: 1, y1MM: 1 }, ss)
-        doc.addImage(tmp.toDataURL('image/png'), 'PNG', ann.x1MM - 1, ann.y1MM - 1, 60, 14)
+        doc.addImage(tmp.toDataURL('image/png'), 'PNG', ann.x1MM - 1, ann.y1MM - 1, wMM, hMM)
       }
     }
   }
@@ -966,7 +1136,16 @@ export async function downloadFigurePdf(
     })
   }
 
-  doc.save(`${prefix}-vector-${dpi}dpi-${round1(canvasW)}x${round1(canvasH)}mm.pdf`)
+  return doc
+}
+
+export async function downloadFigurePdf(
+  input: FigureRenderInput,
+  dpi: number,
+  prefix = 'figscale',
+): Promise<void> {
+  const doc = await buildFigurePdf(input, dpi)
+  doc.save(`${prefix}-vector-${dpi}dpi-${round1(input.canvasW)}x${round1(input.canvasH)}mm.pdf`)
 }
 
 export async function downloadSinglePanel(
@@ -977,6 +1156,7 @@ export async function downloadSinglePanel(
   dpi: number,
 ): Promise<void> {
   const supersample = dpi / 96
+  const px = (mm: number) => mmToPx(mm) * supersample
   const w = Math.max(2, Math.round((rect.w / MM_PER_INCH) * dpi))
   const h = Math.max(2, Math.round((rect.h / MM_PER_INCH) * dpi))
   const canvas = createCanvas(w, h)
@@ -985,8 +1165,16 @@ export async function downloadSinglePanel(
   ctx.fillRect(0, 0, w, h)
   drawViewport(ctx, getProcessedCanvas(figure, panel.adjustments), w, h, panel.fit, panel.viewport)
 
+  const localRect: MmRect = { x: 0, y: 0, w: rect.w, h: rect.h }
+  if (panel.adjustments.showColorbar && SCIENTIFIC_LUTS[panel.adjustments.lut]?.table) {
+    const cb = computeColorbarBoxMM(localRect)
+    drawColorbar(ctx, panel.adjustments.lut, px(cb.x), px(cb.y), px(cb.w), px(cb.h), cb.fontPt * PT_TO_PX * supersample)
+  }
+  if (panel.headerTag?.trim()) {
+    drawPanelHeaderTag(ctx, panel.headerTag.trim(), localRect, supersample)
+  }
+
   if (scaleBarConfig.enabled && panel.scaleBar.enabled && figure.umPerPx) {
-    const localRect: MmRect = { x: 0, y: 0, w: rect.w, h: rect.h }
     const barMM = scaleBarLengthMM(
       panel.scaleBar,
       figure,
@@ -1003,7 +1191,7 @@ export async function downloadSinglePanel(
   triggerDownload(blob, `figscale-panel-${panel.label}-${dpi}dpi.png`)
 }
 
-export function downloadProvenanceJson(params: {
+export interface ProvenanceManifestParams {
   sheetTitle: string
   layout: LayoutState
   canvasW: number
@@ -1015,18 +1203,52 @@ export function downloadProvenanceJson(params: {
   annotations: FigureAnnotation[]
   legendText: string
   methodsDisclosure: string
-  duplications: DuplicationMatch[]
-}): void {
-  const manifest = {
+  quality: QualityReport
+  checklist: IntegrityChecklist
+}
+
+export function buildProvenanceManifest(params: ProvenanceManifestParams) {
+  const { quality, checklist } = params
+  const automatedChecksPassed = quality.errorCount === 0 && quality.warnCount === 0
+  const allAuthorConfirmed =
+    checklist.cvdChecked && checklist.rawArchived && checklist.ethicsVerified
+  const quarepLiMiStatus: 'verified_by_author' | 'needs_author_confirmation' | 'issues_flagged' =
+    !automatedChecksPassed
+      ? 'issues_flagged'
+      : allAuthorConfirmed
+        ? 'verified_by_author'
+        : 'needs_author_confirmation'
+
+  return {
     schema: 'figscale.provenance.v3',
     generatedAt: new Date().toISOString(),
     figureTitle: params.sheetTitle,
     offlineVerified: true,
-    quarepLiMiCompliant: params.duplications.length === 0,
+    // 严格遵守实事求是原则：仅当全部自动质检无错无警且作者已明确勾选三项人工核验清单时才为 true
+    quarepLiMiCompliant: quarepLiMiStatus === 'verified_by_author',
+    quarepLiMiStatus,
+    automatedChecks: {
+      passed: automatedChecksPassed,
+      errorCount: quality.errorCount,
+      warnCount: quality.warnCount,
+      passCount: quality.passCount,
+      minEffectiveDpi: quality.minPanelDpi,
+      findings: quality.items.map((item) => ({
+        id: item.id,
+        severity: item.severity,
+        category: item.category,
+        title: item.title,
+      })),
+    },
+    authorChecklist: {
+      cvdChecked: checklist.cvdChecked,
+      rawArchived: checklist.rawArchived,
+      ethicsVerified: checklist.ethicsVerified,
+    },
     duplicationScreening: {
       engine: 'local-8-pose-zncc-and-patch-overlap',
-      conflictCount: params.duplications.length,
-      matches: params.duplications,
+      conflictCount: quality.duplications.length,
+      matches: quality.duplications,
     },
     outputSpec: {
       journalId: params.layout.journalId,
@@ -1062,6 +1284,10 @@ export function downloadProvenanceJson(params: {
     figureLegend: params.legendText,
     methodsDisclosure: params.methodsDisclosure,
   }
+}
+
+export function downloadProvenanceJson(params: ProvenanceManifestParams): void {
+  const manifest = buildProvenanceManifest(params)
   triggerDownload(
     new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }),
     `figscale-provenance-${round1(params.canvasW)}x${round1(params.canvasH)}mm.json`,
@@ -1158,7 +1384,10 @@ export async function loadProjectFile(file: File): Promise<{
   }
 
   return {
-    sheets: raw.sheets,
+    sheets: raw.sheets.map((s) => ({
+      ...s,
+      checklist: s.checklist ?? defaultIntegrityChecklist(),
+    })),
     activeSheetId: raw.activeSheetId ?? raw.sheets[0]?.id ?? '',
     figures,
   }

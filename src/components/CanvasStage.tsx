@@ -19,7 +19,8 @@ import type {
 } from '../types'
 import { MAX_VIEWPORT_ZOOM, MIN_VIEWPORT_ZOOM } from '../types'
 import { clampViewport, drawViewport, fitScale, viewportRect } from '../lib/canvas'
-import { drawColorbar, SCIENTIFIC_LUTS } from '../lib/colormaps'
+import { computeColorbarBoxMM, drawColorbar, SCIENTIFIC_LUTS } from '../lib/colormaps'
+import { PT_TO_PX } from '../lib/labels'
 import { drawPanelHeaderTag, renderFigureToCanvas } from '../lib/export'
 import type { DuplicationMatch } from '../lib/forensics'
 import { clamp, mmToPx, MM_TO_PX, round1 } from '../lib/geometry'
@@ -178,16 +179,15 @@ function PanelView({
       drawViewport(ctx, processed, bw, bh, panel.fit, panel.viewport)
 
       if (panel.adjustments.showColorbar && SCIENTIFIC_LUTS[panel.adjustments.lut]?.table) {
-        const cbW = Math.max(6, bw * 0.025)
-        const cbH = Math.min(bh * 0.48, bw * 0.28)
+        const cb = computeColorbarBoxMM({ x: 0, y: 0, w: rect.w, h: rect.h })
         drawColorbar(
           ctx,
           panel.adjustments.lut,
-          bw - cbW - Math.max(6, bw * 0.02),
-          bh * 0.16,
-          cbW,
-          cbH,
-          Math.max(9, bw * 0.02),
+          mmToPx(cb.x) * scale,
+          mmToPx(cb.y) * scale,
+          mmToPx(cb.w) * scale,
+          mmToPx(cb.h) * scale,
+          cb.fontPt * PT_TO_PX * scale,
         )
       }
       if (panel.headerTag?.trim()) {
