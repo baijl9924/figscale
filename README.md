@@ -12,7 +12,7 @@
 - **实时 256-bin 对数直方图 + 线性 Min/Max 显示窗**：替代黑盒亮度/对比度滑块，严格遵循 *Nature Methods* (2023) QUAREP-LiMi 社区规范；支持 ImageJ 风格的 `自动 0.2%` 与 `复位 0–255`，实时统计死黑（`<=2`）与过曝饱和（`>=253`）像素占比。
 - **ImageJ HiLo 红蓝过曝核验帘**：在画布上以可拖动分屏帘实时透视过曝截断（纯红 `#ef233c`）与死黑截断（纯蓝 `#1d4ed8`）区域。
 - **对照组公平锁（Matched LUT Lock）**：为 Control / Treated 等对照面板开启公平锁后，组内所有面板严格共享一致的 `Min / Max / Gamma / 色表`，从工具层面杜绝“只调实验组、不调对照组”的科研不端风险。
-- **非线性 Gamma 显式披露**：当面板启用 `Gamma ≠ 1.0` 时，8 维质检自动触发提醒并在 **Methods 伦理披露声明**中准确写明对应面板与具体 `γ` 数值。
+- **作者核验确认清单与实事求是的 Methods 披露**：提供三项人工确认签认项（色觉/灰度核验、原图本地归档、来源与标尺一致性），仅当自动质检无错无警且作者确认全部勾选时 `provenance.json` 的 `quarepLiMiCompliant` 才标记为 `true`，杜绝工具替作者虚报未完成的科研声明。
 
 ### 3. Crameri 科学色表 & 一键荧光单通道拆分
 - **感知均匀科学色表（Scientific LUTs）**：内置 Crameri (*Nature Communications* 2020) 与 *PLOS Biology* (2021) 推荐色表：`品红/青 (M/C)`、`单通道灰度`、`Batlow`、`Viridis`、`Cividis`、`Inferno`，并支持直接在面板内绘制带数值刻度的 **Colorbar 色标条**。
@@ -20,7 +20,7 @@
 - **Machado et al. (2009) 色盲与黑白盲审核验**：实时分屏帘预览绿盲（Deuteranopia）、红盲（Protanopia）、蓝盲（Tritanopia）、BT.709 灰度印刷及 HiLo 过曝视图。
 
 ### 4. 多图工作簿、跨栏排版与自动视觉吸附旧标尺
-- **多图版工作簿（Multi-Figure Tabs）**：单工程内自由切换、双击重命名与新建多张论文插图（`Fig 1` / `Fig 2 · Split` / `Fig S1`），全局共享已解码素材库与撤销/重做历史栈。
+- **多图版工作簿（Multi-Figure Tabs）与可拖拽侧栏**：单工程内自由切换、双击重命名与新建多张论文插图（`Fig 1` / `Fig 2 · Split` / `Fig S1`），全局共享素材库与撤销/重做历史栈；左右侧栏支持拖拽改宽、双击复位与一键收起/展开。
 - **跨行跨列 Spanning Grid + Smart Layout**：内置 Nature / Science / Cell / IEEE / 国标学位论文物理栏宽与最大页高红线，支持 `colSpan × rowSpan` 跨栏排版与基于有效 DPI 的自动寻优。
 - **物理标尺自动吸附 + 4× 放大镜拉线校准**：
   - 自动解析蔡司 SmartSEM (`Tag 34118`)、赛默飞 FEI (`Tag 34682`)、OME-TIFF 与 ImageJ TIFF 物理标尺头；
@@ -51,5 +51,6 @@
 npm install
 npm run dev
 npm run lint
+npm test
 npm run build
 ```

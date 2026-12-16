@@ -1610,6 +1610,7 @@ export default function App() {
             />
             <RightPanel
               width={sidebar.rightW}
+              sheetId={activeSheet.id}
               sheetTitle={activeSheet.title}
           dark={theme === 'dark'}
           layout={layout}

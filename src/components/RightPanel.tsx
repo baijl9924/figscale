@@ -69,6 +69,7 @@ import {
 
 interface RightPanelProps {
   width: number
+  sheetId: string
   sheetTitle: string
   dark: boolean
   layout: LayoutState
@@ -130,6 +131,7 @@ const SHORT_LUT_NAME: Record<ScientificLutId, string> = {
 
 export function RightPanel({
   width,
+  sheetId,
   sheetTitle,
   dark,
   layout,
@@ -172,8 +174,12 @@ export function RightPanel({
 }: RightPanelProps) {
   const [tab, setTab] = useState<'inspect' | 'style' | 'quality'>('inspect')
   const [docMode, setDocMode] = useState<'legend' | 'methods'>('legend')
-  const [methodsText, setMethodsText] = useState<string>('')
+  const [methodsBySheet, setMethodsBySheet] = useState<Record<string, string>>({})
   const [copied, setCopied] = useState(false)
+
+  const methodsText = methodsBySheet[sheetId] ?? ''
+  const setMethodsText = (next: string) =>
+    setMethodsBySheet((prev) => ({ ...prev, [sheetId]: next }))
 
   const issueCount = quality.errorCount + quality.warnCount
 
