@@ -1,6 +1,7 @@
 export interface JournalPreset {
   id: string
   label: string
+  enLabel: string
   group: string
   /** 物理宽度 mm */
   widthMM: number
@@ -13,16 +14,16 @@ export interface JournalPreset {
 }
 
 export const JOURNAL_PRESETS: JournalPreset[] = [
-  { id: 'nature-1col', label: 'Nature 单栏', group: 'Nature', widthMM: 89, maxHeightMM: 185, minFontPt: 7, minDpi: 300 },
-  { id: 'nature-2col', label: 'Nature 双栏', group: 'Nature', widthMM: 183, maxHeightMM: 185, minFontPt: 7, minDpi: 300 },
-  { id: 'science-1col', label: 'Science 单栏', group: 'Science', widthMM: 55, maxHeightMM: 230, minFontPt: 6, minDpi: 300 },
-  { id: 'science-1.5col', label: 'Science 1.5 栏', group: 'Science', widthMM: 120, maxHeightMM: 230, minFontPt: 6, minDpi: 300 },
-  { id: 'science-2col', label: 'Science 双栏', group: 'Science', widthMM: 175, maxHeightMM: 230, minFontPt: 6, minDpi: 300 },
-  { id: 'cell-1col', label: 'Cell 单栏', group: 'Cell', widthMM: 85, maxHeightMM: 225, minFontPt: 6, minDpi: 300 },
-  { id: 'cell-2col', label: 'Cell 双栏', group: 'Cell', widthMM: 174, maxHeightMM: 225, minFontPt: 6, minDpi: 300 },
-  { id: 'ieee-2col', label: 'IEEE 双栏', group: 'IEEE', widthMM: 181, maxHeightMM: 235, minFontPt: 7, minDpi: 300 },
-  { id: 'gb-thesis', label: '国标学位论文', group: '学位论文', widthMM: 145, maxHeightMM: 210, minFontPt: 7.5, minDpi: 300 },
-  { id: 'custom', label: '自定义宽度', group: '自定义', widthMM: 160, maxHeightMM: 240, minFontPt: 6, minDpi: 300 },
+  { id: 'nature-1col', label: 'Nature 单栏', enLabel: 'Nature single-column', group: 'Nature', widthMM: 89, maxHeightMM: 185, minFontPt: 7, minDpi: 300 },
+  { id: 'nature-2col', label: 'Nature 双栏', enLabel: 'Nature double-column', group: 'Nature', widthMM: 183, maxHeightMM: 185, minFontPt: 7, minDpi: 300 },
+  { id: 'science-1col', label: 'Science 单栏', enLabel: 'Science single-column', group: 'Science', widthMM: 55, maxHeightMM: 230, minFontPt: 6, minDpi: 300 },
+  { id: 'science-1.5col', label: 'Science 1.5 栏', enLabel: 'Science 1.5-column', group: 'Science', widthMM: 120, maxHeightMM: 230, minFontPt: 6, minDpi: 300 },
+  { id: 'science-2col', label: 'Science 双栏', enLabel: 'Science double-column', group: 'Science', widthMM: 175, maxHeightMM: 230, minFontPt: 6, minDpi: 300 },
+  { id: 'cell-1col', label: 'Cell 单栏', enLabel: 'Cell single-column', group: 'Cell', widthMM: 85, maxHeightMM: 225, minFontPt: 6, minDpi: 300 },
+  { id: 'cell-2col', label: 'Cell 双栏', enLabel: 'Cell double-column', group: 'Cell', widthMM: 174, maxHeightMM: 225, minFontPt: 6, minDpi: 300 },
+  { id: 'ieee-2col', label: 'IEEE 双栏', enLabel: 'IEEE double-column', group: 'IEEE', widthMM: 181, maxHeightMM: 235, minFontPt: 7, minDpi: 300 },
+  { id: 'gb-thesis', label: '国标学位论文', enLabel: 'GB thesis standard', group: '学位论文', widthMM: 145, maxHeightMM: 210, minFontPt: 7.5, minDpi: 300 },
+  { id: 'custom', label: '自定义宽度', enLabel: 'custom physical', group: '自定义', widthMM: 160, maxHeightMM: 240, minFontPt: 6, minDpi: 300 },
 ]
 
 export const CUSTOM_JOURNAL_ID = 'custom'

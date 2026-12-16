@@ -2,6 +2,7 @@ import type { jsPDF } from 'jspdf'
 import type {
   FigureAnnotation,
   FigureItem,
+  FigureSheet,
   InsetBox,
   LabelConfig,
   LayoutState,
@@ -11,6 +12,8 @@ import type {
 } from '../types'
 import { drawAnnotation } from './annotations'
 import { createCanvas, ctx2d, drawViewport, makeThumbnail } from './canvas'
+import { drawColorbar, SCIENTIFIC_LUTS } from './colormaps'
+import type { DuplicationMatch } from './forensics'
 import { mmToPx, MM_PER_INCH, round1 } from './geometry'
 import { detectInstrumentStrip, getProcessedCanvas } from './imageProcessing'
 import {
@@ -21,7 +24,7 @@ import {
   roiPaperMM,
   type InsetMapContext,
 } from './inset'
-import { computeLabelBoxMM, drawPanelLabel, formatLabel, PT_TO_MM } from './labels'
+import { computeLabelBoxMM, drawPanelLabel, formatLabel, PT_TO_MM, PT_TO_PX } from './labels'
 import { contrastHex, drawScaleBar, formatPhysicalLength, scaleBarLengthMM } from './scalebar'
 import { encodeBaselineTiffRgb } from './tiffEncoder'
 
@@ -50,11 +53,34 @@ export function exportPixelSize(
   }
 }
 
-/**
- * 统一高分印刷渲染引擎（同时驱动屏幕复合预览、300/600 DPI TIFF 与 PNG 导出）。
- * 修复了旧版导出丢失源图 ROI 选框的缺陷，并完整渲染：
- * 非破坏性线性调节 -> 主面板物理标尺 -> 源图 ROI 框 + 连接线 + Inset 放大图 + Inset 微缩标尺 -> 矢量标注 -> 锁定磅值标号。
- */
+/** 绘制面板右上角通道/实验短标签（如 Split Channels 自动生成的 "Nuclei (Ch1)"） */
+export function drawPanelHeaderTag(
+  ctx: CanvasRenderingContext2D,
+  tag: string,
+  rect: MmRect,
+  supersample: number,
+): void {
+  const px = (mm: number) => mmToPx(mm) * supersample
+  const fontPx = 6.8 * PT_TO_PX * supersample
+  ctx.save()
+  ctx.font = `700 ${fontPx}px Arial, Helvetica, sans-serif`
+  const tw = ctx.measureText(tag).width
+  const padX = px(1.1)
+  const padY = px(0.65)
+  const boxW = tw + padX * 2
+  const boxH = fontPx + padY * 1.6
+  const x = px(rect.x + rect.w) - px(1.2) - boxW
+  const y = px(rect.y) + px(1.2)
+  ctx.fillStyle = 'rgba(15, 17, 22, 0.72)'
+  ctx.fillRect(x, y, boxW, boxH)
+  ctx.fillStyle = '#ffffff'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(tag, x + padX, y + boxH / 2 + fontPx * 0.04)
+  ctx.restore()
+}
+
+/** 统一高分印刷渲染引擎（驱动屏幕核验叠加、300/600 DPI TIFF 与 PNG 导出） */
 export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTMLCanvasElement {
   const supersample = dpi / 96
   const px = (mm: number) => mmToPx(mm) * supersample
@@ -67,7 +93,7 @@ export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTM
 
   const { rects, panels, figureMap, labelConfig, scaleBarConfig, insets, annotations } = input
 
-  // 1) 面板图像内容（应用非破坏性线性调节）
+  // 1) 面板图像内容 + 伪彩 Colorbar + 顶部通道短标签
   panels.forEach((panel, index) => {
     const rect = rects[index]
     const figure = panel.figureId ? figureMap.get(panel.figureId) : undefined
@@ -77,6 +103,18 @@ export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTM
     ctx.translate(px(rect.x), px(rect.y))
     drawViewport(ctx, processed, px(rect.w), px(rect.h), panel.fit, panel.viewport)
     ctx.restore()
+
+    if (panel.adjustments.showColorbar && SCIENTIFIC_LUTS[panel.adjustments.lut]?.table) {
+      const cbW = px(2.6)
+      const cbH = px(Math.min(rect.h * 0.48, 22))
+      const cbX = px(rect.x + rect.w) - px(2.2) - cbW
+      const cbY = px(rect.y) + px(rect.h * 0.16)
+      drawColorbar(ctx, panel.adjustments.lut, cbX, cbY, cbW, cbH, 5.5 * PT_TO_PX * supersample)
+    }
+
+    if (panel.headerTag?.trim()) {
+      drawPanelHeaderTag(ctx, panel.headerTag.trim(), rect, supersample)
+    }
   })
 
   // 2) 主面板物理标尺
@@ -98,7 +136,7 @@ export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTM
     })
   }
 
-  // 3) 局部放大连线框（Inset Zoom）：源图 ROI 选框 + 连接线 + 放大内容 + 自动微缩标尺
+  // 3) 局部放大连线框（Inset Zoom）
   for (const inset of insets) {
     const index = panels.findIndex((p) => p.id === inset.sourcePanelId)
     if (index < 0) continue
@@ -122,14 +160,12 @@ export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTM
       h: insetHeightMM(inset, figure, panel.adjustments),
     }
 
-    // 3a) 始终在源图上绘制清晰的 ROI 框（修复旧版导出无源框 Bug）
     ctx.save()
     ctx.strokeStyle = inset.color
     ctx.lineWidth = Math.max(1, px(Math.max(0.24, inset.borderMM * 0.85)))
     ctx.strokeRect(px(roiRect.x), px(roiRect.y), px(roiRect.w), px(roiRect.h))
     ctx.restore()
 
-    // 3b) 连接线
     if (inset.connect) {
       ctx.save()
       ctx.strokeStyle = inset.color
@@ -144,7 +180,6 @@ export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTM
       ctx.restore()
     }
 
-    // 3c) 放大框图像内容
     const bx = px(box.x)
     const by = px(box.y)
     const bw = px(box.w)
@@ -156,13 +191,11 @@ export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTM
     drawInsetContent(ctx, figure, inset.roi, bw, bh, panel.adjustments)
     ctx.restore()
 
-    // 3d) 放大框内部自动换算微缩标尺
     const miniBar = insetMiniScaleBar(inset, figure, panel.adjustments)
     if (miniBar && scaleBarConfig.enabled) {
       drawScaleBar(ctx, miniBar.lengthUM, miniBar.barMM, box, scaleBarConfig, supersample, true)
     }
 
-    // 3e) 放大框外框
     ctx.save()
     ctx.strokeStyle = inset.color
     ctx.lineWidth = Math.max(1, px(inset.borderMM))
@@ -175,7 +208,7 @@ export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTM
     drawAnnotation(ctx, ann, supersample)
   }
 
-  // 5) 锁定印刷磅值的面板标号
+  // 5) 锁定物理磅值的面板标号
   if (labelConfig.enabled) {
     panels.forEach((panel, index) => {
       const rect = rects[index]
@@ -195,10 +228,9 @@ export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTM
   return canvas
 }
 
-/* ---------------- 二进制 PNG pHYs DPI 注入 ---------------- */
+/* ---------------- PNG pHYs DPI 注入 ---------------- */
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
-
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256)
   for (let n = 0; n < 256; n++) {
@@ -218,21 +250,19 @@ function crc32(bytes: Uint8Array, start: number, end: number): number {
 export async function withPngDpi(blob: Blob, dpi: number): Promise<Blob> {
   const buffer = new Uint8Array(await blob.arrayBuffer())
   if (buffer.length < 33 || PNG_SIGNATURE.some((b, i) => buffer[i] !== b)) return blob
-
   const ppm = Math.round(dpi / 0.0254)
   const chunk = new Uint8Array(21)
   const view = new DataView(chunk.buffer)
   view.setUint32(0, 9)
-  chunk[4] = 0x70 // p
-  chunk[5] = 0x48 // H
-  chunk[6] = 0x59 // Y
-  chunk[7] = 0x73 // s
+  chunk[4] = 0x70
+  chunk[5] = 0x48
+  chunk[6] = 0x59
+  chunk[7] = 0x73
   view.setUint32(8, ppm)
   view.setUint32(12, ppm)
   chunk[16] = 1
   view.setUint32(17, crc32(chunk, 4, 17))
-
-  const ihdrEnd = 8 + 25
+  const ihdrEnd = 33
   const out = new Uint8Array(buffer.length + chunk.length)
   out.set(buffer.subarray(0, ihdrEnd), 0)
   out.set(chunk, ihdrEnd)
@@ -251,34 +281,418 @@ function triggerDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 4000)
 }
 
-/** 导出真 300/600 DPI Baseline TIFF 6.0 (.tif) */
 export function downloadFigureTiff(
   canvas: HTMLCanvasElement,
   dpi: number,
   canvasW: number,
   canvasH: number,
+  prefix = 'figscale',
 ): void {
-  const ctx = ctx2d(canvas)
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-  const tiffBuffer = encodeBaselineTiffRgb(imgData.data, canvas.width, canvas.height, dpi)
-  const blob = new Blob([tiffBuffer], { type: 'image/tiff' })
-  triggerDownload(blob, `figscale-${dpi}dpi-${round1(canvasW)}x${round1(canvasH)}mm.tif`)
+  const imgData = ctx2d(canvas).getImageData(0, 0, canvas.width, canvas.height)
+  const tiffBuffer = encodeBaselineTiffRgb(imgData.data, canvas.width, canvas.height, dpi, 'FigScale v3')
+  triggerDownload(
+    new Blob([tiffBuffer], { type: 'image/tiff' }),
+    `${prefix}-${dpi}dpi-${round1(canvasW)}x${round1(canvasH)}mm.tif`,
+  )
 }
 
-/** 导出真 300/600 DPI PNG (.png) */
 export async function downloadFigurePng(
   canvas: HTMLCanvasElement,
   dpi: number,
   canvasW: number,
   canvasH: number,
+  prefix = 'figscale',
 ): Promise<void> {
   const raw = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-  if (!raw) throw new Error('导出 PNG 失败，请重试')
+  if (!raw) throw new Error('导出 PNG 失败')
   const blob = await withPngDpi(raw, dpi)
-  triggerDownload(blob, `figscale-${dpi}dpi-${round1(canvasW)}x${round1(canvasH)}mm.png`)
+  triggerDownload(blob, `${prefix}-${dpi}dpi-${round1(canvasW)}x${round1(canvasH)}mm.png`)
 }
 
-/* ---------------- 印刷级矢量 PDF 导出（jsPDF unit:'mm'） ---------------- */
+/* ---------------- 可编辑矢量 SVG 导出（直连 Adobe Illustrator / Inkscape / PowerPoint） ---------------- */
+
+function escXml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function panelTileDataUrl(
+  panel: PanelSlot,
+  figure: FigureItem,
+  rect: MmRect,
+  dpi: number,
+): string {
+  const w = Math.max(2, Math.round((rect.w / MM_PER_INCH) * dpi))
+  const h = Math.max(2, Math.round((rect.h / MM_PER_INCH) * dpi))
+  const tile = createCanvas(w, h)
+  const tctx = ctx2d(tile)
+  tctx.fillStyle = '#ffffff'
+  tctx.fillRect(0, 0, w, h)
+  drawViewport(tctx, getProcessedCanvas(figure, panel.adjustments), w, h, panel.fit, panel.viewport)
+  return tile.toDataURL('image/png')
+}
+
+function svgScaleBarMarkup(
+  lengthUM: number,
+  barMM: number,
+  rect: MmRect,
+  config: ScaleBarConfig,
+  compact = false,
+): string {
+  const padMM = compact ? Math.min(1.2, config.padMM * 0.65) : config.padMM
+  const thicknessMM = compact ? Math.max(0.24, config.thicknessMM * 0.8) : config.thicknessMM
+  const fontPt = compact ? Math.max(5.5, config.fontPt * 0.82) : config.fontPt
+  const fontMM = fontPt * PT_TO_MM
+  const atBottom = config.position === 'bl' || config.position === 'br'
+  const atRight = config.position === 'br' || config.position === 'tr'
+  const gapMM = Math.max(0.55, padMM * 0.42)
+  const barX = atRight ? rect.x + rect.w - padMM - barMM : rect.x + padMM
+  const barY = atBottom ? rect.y + rect.h - padMM - thicknessMM : rect.y + padMM
+  const contrast = contrastHex(config.color)
+  const text = escXml(formatPhysicalLength(lengthUM))
+  const anchor = atRight ? 'end' : 'start'
+  const textX = atRight ? barX + barMM : barX
+  const textY = atBottom ? barY - gapMM : barY + thicknessMM + gapMM + fontMM * 0.85
+
+  const parts: string[] = ['<g class="scale-bar">']
+  if (config.outline) {
+    parts.push(
+      `<rect x="${(barX - 0.16).toFixed(3)}" y="${(barY - 0.16).toFixed(3)}" width="${(barMM + 0.32).toFixed(3)}" height="${(thicknessMM + 0.32).toFixed(3)}" fill="${contrast}"/>`,
+    )
+  }
+  parts.push(
+    `<rect x="${barX.toFixed(3)}" y="${barY.toFixed(3)}" width="${barMM.toFixed(3)}" height="${thicknessMM.toFixed(3)}" fill="${config.color}"/>`,
+  )
+  if (config.showLabel) {
+    const strokeAttr = config.outline
+      ? ` stroke="${contrast}" stroke-width="0.28" paint-order="stroke"`
+      : ''
+    parts.push(
+      `<text x="${textX.toFixed(3)}" y="${textY.toFixed(3)}" text-anchor="${anchor}" font-family="${escXml(config.font)}, Arial, sans-serif" font-size="${fontMM.toFixed(3)}" font-weight="${config.bold ? '700' : '400'}" fill="${config.color}"${strokeAttr}>${text}</text>`,
+    )
+  }
+  parts.push('</g>')
+  return parts.join('')
+}
+
+/** 生成完全符合物理毫米坐标、可在 Illustrator / Inkscape 中独立编辑每一层的出版级 SVG */
+export function buildEditableSvg(input: FigureRenderInput, dpi: number): string {
+  const { canvasW, canvasH, rects, panels, figureMap, labelConfig, scaleBarConfig, insets, annotations } = input
+  const lines: string[] = [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${round1(canvasW)}mm" height="${round1(canvasH)}mm" viewBox="0 0 ${canvasW.toFixed(3)} ${canvasH.toFixed(3)}">`,
+    `  <rect width="100%" height="100%" fill="#ffffff"/>`,
+    `  <g id="layer-panels">`,
+  ]
+
+  panels.forEach((panel, idx) => {
+    const rect = rects[idx]
+    const fig = panel.figureId ? figureMap.get(panel.figureId) : undefined
+    if (!rect || !fig) return
+    const href = panelTileDataUrl(panel, fig, rect, dpi)
+    lines.push(
+      `    <g id="panel-${escXml(panel.label)}">`,
+      `      <image x="${rect.x.toFixed(3)}" y="${rect.y.toFixed(3)}" width="${rect.w.toFixed(3)}" height="${rect.h.toFixed(3)}" href="${href}" preserveAspectRatio="none"/>`,
+    )
+    if (panel.headerTag?.trim()) {
+      const fmm = 6.8 * PT_TO_MM
+      const tw = panel.headerTag.trim().length * fmm * 0.58 + 2.2
+      const bx = rect.x + rect.w - 1.2 - tw
+      const by = rect.y + 1.2
+      lines.push(
+        `      <rect x="${bx.toFixed(3)}" y="${by.toFixed(3)}" width="${tw.toFixed(3)}" height="${(fmm + 1.2).toFixed(3)}" fill="rgba(15,17,22,0.72)"/>`,
+        `      <text x="${(bx + 1.1).toFixed(3)}" y="${(by + fmm + 0.1).toFixed(3)}" font-family="Arial, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="700" fill="#ffffff">${escXml(panel.headerTag.trim())}</text>`,
+      )
+    }
+    lines.push(`    </g>`)
+  })
+  lines.push(`  </g>`)
+
+  // Scale bars layer
+  if (scaleBarConfig.enabled) {
+    lines.push(`  <g id="layer-scalebars">`)
+    panels.forEach((panel, idx) => {
+      const rect = rects[idx]
+      const fig = panel.figureId ? figureMap.get(panel.figureId) : undefined
+      if (!rect || !fig || !panel.scaleBar.enabled || !fig.umPerPx) return
+      const barMM = scaleBarLengthMM(
+        panel.scaleBar,
+        fig,
+        rect,
+        panel.fit,
+        panel.viewport,
+        panel.adjustments,
+      )
+      if (barMM > 0) {
+        lines.push(`    ${svgScaleBarMarkup(panel.scaleBar.lengthUM, barMM, rect, scaleBarConfig, false)}`)
+      }
+    })
+    lines.push(`  </g>`)
+  }
+
+  // Insets layer
+  if (insets.length > 0) {
+    lines.push(`  <g id="layer-insets">`)
+    for (const inset of insets) {
+      const idx = panels.findIndex((p) => p.id === inset.sourcePanelId)
+      if (idx < 0) continue
+      const rect = rects[idx]
+      const panel = panels[idx]
+      const fig = panel.figureId ? figureMap.get(panel.figureId) : undefined
+      if (!rect || !fig) continue
+      const map: InsetMapContext = {
+        rect,
+        figure: fig,
+        fit: panel.fit,
+        viewport: panel.viewport,
+        adjustments: panel.adjustments,
+      }
+      const roi = roiPaperMM(map, inset.roi)
+      const box: MmRect = {
+        x: inset.xMM,
+        y: inset.yMM,
+        w: inset.wMM,
+        h: insetHeightMM(inset, fig, panel.adjustments),
+      }
+      lines.push(
+        `    <rect x="${roi.x.toFixed(3)}" y="${roi.y.toFixed(3)}" width="${roi.w.toFixed(3)}" height="${roi.h.toFixed(3)}" fill="none" stroke="${inset.color}" stroke-width="${Math.max(0.24, inset.borderMM * 0.85).toFixed(3)}"/>`,
+      )
+      if (inset.connect) {
+        for (const [a, b] of connectorPairs(roi, box)) {
+          lines.push(
+            `    <line x1="${a.x.toFixed(3)}" y1="${a.y.toFixed(3)}" x2="${b.x.toFixed(3)}" y2="${b.y.toFixed(3)}" stroke="${inset.color}" stroke-width="${Math.max(0.2, inset.borderMM * 0.65).toFixed(3)}" stroke-opacity="0.88"/>`,
+          )
+        }
+      }
+      const iw = Math.max(2, Math.round((box.w / MM_PER_INCH) * dpi))
+      const ih = Math.max(2, Math.round((box.h / MM_PER_INCH) * dpi))
+      const tile = createCanvas(iw, ih)
+      drawInsetContent(ctx2d(tile), fig, inset.roi, iw, ih, panel.adjustments)
+      lines.push(
+        `    <image x="${box.x.toFixed(3)}" y="${box.y.toFixed(3)}" width="${box.w.toFixed(3)}" height="${box.h.toFixed(3)}" href="${tile.toDataURL('image/png')}" preserveAspectRatio="none"/>`,
+      )
+      const mini = insetMiniScaleBar(inset, fig, panel.adjustments)
+      if (mini && scaleBarConfig.enabled) {
+        lines.push(`    ${svgScaleBarMarkup(mini.lengthUM, mini.barMM, box, scaleBarConfig, true)}`)
+      }
+      lines.push(
+        `    <rect x="${box.x.toFixed(3)}" y="${box.y.toFixed(3)}" width="${box.w.toFixed(3)}" height="${box.h.toFixed(3)}" fill="none" stroke="${inset.color}" stroke-width="${inset.borderMM.toFixed(3)}"/>`,
+      )
+    }
+    lines.push(`  </g>`)
+  }
+
+  // Annotations layer
+  if (annotations.length > 0) {
+    lines.push(`  <g id="layer-annotations">`)
+    for (const ann of annotations) {
+      const contrast = contrastHex(ann.color)
+      if (ann.kind === 'arrow') {
+        const angle = Math.atan2(ann.y2MM - ann.y1MM, ann.x2MM - ann.x1MM)
+        const headLen = Math.max(ann.strokeMM * 4.2, 2.4)
+        const spread = Math.PI / 6.5
+        const bx = ann.x2MM - Math.cos(angle) * headLen * 0.65
+        const by = ann.y2MM - Math.sin(angle) * headLen * 0.65
+        const p1x = ann.x2MM - headLen * Math.cos(angle - spread)
+        const p1y = ann.y2MM - headLen * Math.sin(angle - spread)
+        const p2x = ann.x2MM - headLen * Math.cos(angle + spread)
+        const p2y = ann.y2MM - headLen * Math.sin(angle + spread)
+        if (ann.outline) {
+          lines.push(
+            `    <line x1="${ann.x1MM.toFixed(3)}" y1="${ann.y1MM.toFixed(3)}" x2="${bx.toFixed(3)}" y2="${by.toFixed(3)}" stroke="${contrast}" stroke-width="${(ann.strokeMM + 0.35).toFixed(3)}" stroke-linecap="round"/>`,
+          )
+        }
+        lines.push(
+          `    <line x1="${ann.x1MM.toFixed(3)}" y1="${ann.y1MM.toFixed(3)}" x2="${bx.toFixed(3)}" y2="${by.toFixed(3)}" stroke="${ann.color}" stroke-width="${ann.strokeMM.toFixed(3)}" stroke-linecap="round"/>`,
+          `    <polygon points="${ann.x2MM.toFixed(3)},${ann.y2MM.toFixed(3)} ${p1x.toFixed(3)},${p1y.toFixed(3)} ${p2x.toFixed(3)},${p2y.toFixed(3)}" fill="${ann.color}"${ann.outline ? ` stroke="${contrast}" stroke-width="0.22"` : ''}/>`,
+        )
+      } else if (ann.kind === 'rect') {
+        const x = Math.min(ann.x1MM, ann.x2MM)
+        const y = Math.min(ann.y1MM, ann.y2MM)
+        const w = Math.abs(ann.x2MM - ann.x1MM)
+        const h = Math.abs(ann.y2MM - ann.y1MM)
+        lines.push(
+          `    <rect x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" fill="none" stroke="${ann.color}" stroke-width="${ann.strokeMM.toFixed(3)}"/>`,
+        )
+      } else if (ann.kind === 'text') {
+        const fmm = (ann.fontPt ?? 8) * PT_TO_MM
+        const strokeAttr = ann.outline ? ` stroke="${contrast}" stroke-width="0.32" paint-order="stroke"` : ''
+        lines.push(
+          `    <text x="${ann.x1MM.toFixed(3)}" y="${(ann.y1MM + fmm * 0.85).toFixed(3)}" font-family="Arial, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="${ann.bold ? '700' : '500'}" fill="${ann.color}"${strokeAttr}>${escXml(ann.text ?? 'Label')}</text>`,
+        )
+      }
+    }
+    lines.push(`  </g>`)
+  }
+
+  // Labels layer
+  if (labelConfig.enabled) {
+    lines.push(`  <g id="layer-labels">`)
+    const fmm = labelConfig.sizePt * PT_TO_MM
+    panels.forEach((panel, idx) => {
+      const rect = rects[idx]
+      if (!rect) return
+      const text = formatLabel(panel.label, labelConfig.style)
+      const tw = text.length * fmm * 0.62
+      const th = fmm * 0.85
+      const box = computeLabelBoxMM(rect, labelConfig, tw, th, canvasW, canvasH)
+      if (labelConfig.backdrop !== 'none') {
+        const bx = fmm * 0.28
+        const by = fmm * 0.16
+        const fill = labelConfig.backdrop === 'white' ? 'rgba(255,255,255,0.88)' : 'rgba(15,17,21,0.68)'
+        lines.push(
+          `    <rect x="${(box.xMM - bx).toFixed(3)}" y="${(box.yMM - by).toFixed(3)}" width="${(tw + bx * 2).toFixed(3)}" height="${(th + by * 2).toFixed(3)}" rx="0.6" fill="${fill}"/>`,
+        )
+      }
+      lines.push(
+        `    <text x="${box.xMM.toFixed(3)}" y="${(box.yMM + th).toFixed(3)}" font-family="${escXml(labelConfig.font)}, Arial, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="${labelConfig.bold ? '700' : '400'}" fill="${labelConfig.color}">${escXml(text)}</text>`,
+      )
+    })
+    lines.push(`  </g>`)
+  }
+
+  lines.push(`</svg>`)
+  return lines.join('\n')
+}
+
+export function downloadFigureSvg(input: FigureRenderInput, dpi: number, prefix = 'figscale'): void {
+  const svg = buildEditableSvg(input, dpi)
+  triggerDownload(
+    new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+    `${prefix}-editable-${round1(input.canvasW)}x${round1(input.canvasH)}mm.svg`,
+  )
+}
+
+/* ---------------- 单文件交互式审稿验证 HTML（BioInfograph × Nature Source Data） ---------------- */
+
+export function downloadReviewerHtml(params: {
+  sheetTitle: string
+  input: FigureRenderInput
+  dpi: number
+  legendText: string
+  methodsDisclosure: string
+  duplications: DuplicationMatch[]
+}): void {
+  const { sheetTitle, input, legendText, methodsDisclosure, duplications } = params
+  const finalCanvas = renderFigureToCanvas(input, 220)
+  const finalUrl = finalCanvas.toDataURL('image/png')
+
+  // 生成所有面板「未裁切原始图 vs 处理后图」数据
+  const sourceCards = input.panels
+    .map((p) => {
+      const fig = p.figureId ? input.figureMap.get(p.figureId) : undefined
+      if (!fig) return null
+      const rawUrl = makeThumbnail(fig.canvas, 760)
+      const procUrl = makeThumbnail(getProcessedCanvas(fig, p.adjustments), 760)
+      return {
+        label: formatLabel(p.label, input.labelConfig.style),
+        name: fig.name,
+        dims: `${fig.width}×${fig.height} px`,
+        sha256: fig.sha256 ?? 'procedural-sample',
+        calib: fig.calibrationSource ?? (fig.umPerPx ? `${(fig.umPerPx * 1000).toFixed(1)} nm/px` : 'uncalibrated'),
+        window: `Min ${p.adjustments.minVal} / Max ${p.adjustments.maxVal} / γ=${p.adjustments.gamma.toFixed(2)}`,
+        lut: SCIENTIFIC_LUTS[p.adjustments.lut].short,
+        cropBottom: p.adjustments.cropBottomPx,
+        locked: p.adjustments.lutLocked,
+        rawUrl,
+        procUrl,
+      }
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+
+  const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${escXml(sheetTitle)} — FigScale v3 Reviewer Integrity Package</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","PingFang SC",sans-serif;background:#16171a;color:#eceef2;line-height:1.55}
+  header{padding:16px 28px;border-bottom:1px solid #2e313a;background:#1e2025;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+  h1{margin:0;font-size:16px;font-weight:600}
+  .meta{font-size:12px;color:#969ba8}
+  main{max-width:1180px;margin:24px auto;padding:0 24px 60px}
+  .card{background:#1e2025;border:1px solid #2e313a;border-radius:6px;padding:18px;margin-bottom:20px}
+  .card h2{margin:0 0 12px;font-size:14px;font-weight:600}
+  .figure-wrap{background:#fff;padding:10px;border-radius:4px;overflow:auto;text-align:center}
+  .figure-wrap img{max-width:100%;height:auto;display:block;margin:0 auto}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+  .cmp{position:relative;aspect-ratio:4/3;background:#0d0e11;overflow:hidden;border-radius:4px;border:1px solid #343843;user-select:none}
+  .cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  .cmp .top{clip-path:inset(0 50% 0 0)}
+  .cmp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;z-index:5}
+  .cmp .line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#2563eb;pointer-events:none;z-index:4}
+  .tag{position:absolute;top:6px;padding:2px 6px;border-radius:3px;font-size:10px;font-weight:600;z-index:3;pointer-events:none}
+  .tag-l{left:6px;background:rgba(15,17,22,.82);color:#fff}
+  .tag-r{right:6px;background:#2563eb;color:#fff}
+  .kv{margin-top:8px;font-size:11.5px;color:#a2a7b4}
+  .kv div{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px solid #282b33}
+  .ok{color:#4ade80}.err{color:#f87171}
+  pre{white-space:pre-wrap;background:#16171a;border:1px solid #2e313a;padding:12px;border-radius:4px;font-size:12px;color:#d8dce4;margin:8px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>${escXml(sheetTitle)} · Reviewer Source-Data &amp; Integrity Package</h1>
+    <div class="meta">Generated locally offline by FigScale v3 · ${round1(input.canvasW)} × ${round1(input.canvasH)} mm · ${new Date().toISOString()}</div>
+  </div>
+  <div class="meta ${duplications.length === 0 ? 'ok' : 'err'}">
+    ${duplications.length === 0 ? 'PASS · Duplication / Overlap Forensics (0 conflicts)' : `FLAG · ${duplications.length} Duplication Conflict(s) Detected`}
+  </div>
+</header>
+<main>
+  <section class="card">
+    <h2>1. Assembled Publication Figure</h2>
+    <div class="figure-wrap"><img src="${finalUrl}" alt="Assembled Figure"/></div>
+    <pre>${escXml(legendText)}</pre>
+  </section>
+  <section class="card">
+    <h2>2. QUAREP-LiMi Methods &amp; Integrity Disclosure</h2>
+    <pre>${escXml(methodsDisclosure)}</pre>
+  </section>
+  <section class="card">
+    <h2>3. Interactive Source-Data Verification (Drag Slider: Left = Unmodified Raw · Right = Processed)</h2>
+    <div class="grid">
+      ${sourceCards
+        .map(
+          (c, i) => `<div>
+        <div class="cmp" id="cmp-${i}">
+          <img src="${c.procUrl}" alt="Processed ${escXml(c.label)}"/>
+          <img class="top" src="${c.rawUrl}" alt="Raw ${escXml(c.label)}"/>
+          <div class="line"></div>
+          <span class="tag tag-l">Raw (${escXml(c.label)})</span>
+          <span class="tag tag-r">Processed</span>
+          <input type="range" min="0" max="100" value="50" oninput="var p=this.parentElement;p.querySelector('.top').style.clipPath='inset(0 '+(100-this.value)+'% 0 0)';p.querySelector('.line').style.left=this.value+'%';"/>
+        </div>
+        <div class="kv">
+          <div><span>Panel ${escXml(c.label)}</span><strong>${escXml(c.name)}</strong></div>
+          <div><span>Dimensions</span><span>${escXml(c.dims)}</span></div>
+          <div><span>Linear Window</span><span>${escXml(c.window)}${c.locked ? ' · Locked' : ''}</span></div>
+          <div><span>LUT / Strip Crop</span><span>${escXml(c.lut)} / −${c.cropBottom}px</span></div>
+          <div><span>Calibration</span><span>${escXml(c.calib)}</span></div>
+          <div><span>Source SHA-256</span><span style="font-family:monospace;font-size:10px">${escXml(c.sha256.slice(0, 18))}…</span></div>
+        </div>
+      </div>`,
+        )
+        .join('')}
+    </div>
+  </section>
+</main>
+</body>
+</html>`
+
+  triggerDownload(
+    new Blob([html], { type: 'text/html;charset=utf-8' }),
+    `figscale-reviewer-package-${round1(input.canvasW)}x${round1(input.canvasH)}mm.html`,
+  )
+}
+
+/* ---------------- 印刷级矢量 PDF 导出（按需懒加载 jsPDF） ---------------- */
 
 function hexToRgb(hex: string): [number, number, number] {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
@@ -350,12 +764,11 @@ function drawPdfScaleBar(
   }
 }
 
-/**
- * 导出出版级矢量 PDF：
- * - 图像面板以 300/600 DPI 嵌入精确 mm 区域；
- * - 面板标号、物理标尺、Inset 选框与连线、箭头、高亮框与英文/星号标注均由 jsPDF 原生矢量绘制，放大 800% 依然锐利无锯齿。
- */
-export async function downloadFigurePdf(input: FigureRenderInput, dpi: number): Promise<void> {
+export async function downloadFigurePdf(
+  input: FigureRenderInput,
+  dpi: number,
+  prefix = 'figscale',
+): Promise<void> {
   const { jsPDF: JsPDF } = await import('jspdf')
   const { canvasW, canvasH, rects, panels, figureMap, labelConfig, scaleBarConfig, insets, annotations } = input
   const orientation = canvasW >= canvasH ? 'landscape' : 'portrait'
@@ -366,7 +779,6 @@ export async function downloadFigurePdf(input: FigureRenderInput, dpi: number): 
     compress: true,
   })
 
-  // 1) 白底 + 高分辨率面板图像嵌入
   doc.setFillColor(255, 255, 255)
   doc.rect(0, 0, canvasW, canvasH, 'F')
 
@@ -374,18 +786,25 @@ export async function downloadFigurePdf(input: FigureRenderInput, dpi: number): 
     const rect = rects[idx]
     const figure = panel.figureId ? figureMap.get(panel.figureId) : undefined
     if (!rect || !figure) return
-    const pw = Math.max(2, Math.round((rect.w / MM_PER_INCH) * dpi))
-    const ph = Math.max(2, Math.round((rect.h / MM_PER_INCH) * dpi))
-    const tile = createCanvas(pw, ph)
-    const tctx = ctx2d(tile)
-    tctx.fillStyle = '#ffffff'
-    tctx.fillRect(0, 0, pw, ph)
-    const processed = getProcessedCanvas(figure, panel.adjustments)
-    drawViewport(tctx, processed, pw, ph, panel.fit, panel.viewport)
-    doc.addImage(tile.toDataURL('image/png'), 'PNG', rect.x, rect.y, rect.w, rect.h, undefined, 'FAST')
+    const href = panelTileDataUrl(panel, figure, rect, dpi)
+    doc.addImage(href, 'PNG', rect.x, rect.y, rect.w, rect.h, undefined, 'FAST')
+
+    if (panel.headerTag?.trim() && isLatin1(panel.headerTag.trim())) {
+      const tag = panel.headerTag.trim()
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(6.8)
+      const tw = doc.getTextWidth(tag)
+      const bw = tw + 2.2
+      const bh = 3.2
+      const bx = rect.x + rect.w - 1.2 - bw
+      const by = rect.y + 1.2
+      doc.setFillColor(15, 17, 22)
+      doc.rect(bx, by, bw, bh, 'F')
+      doc.setTextColor(255, 255, 255)
+      doc.text(tag, bx + 1.1, by + 2.3)
+    }
   })
 
-  // 2) 主面板矢量标尺
   if (scaleBarConfig.enabled) {
     panels.forEach((panel, idx) => {
       const rect = rects[idx]
@@ -399,12 +818,10 @@ export async function downloadFigurePdf(input: FigureRenderInput, dpi: number): 
         panel.viewport,
         panel.adjustments,
       )
-      if (barMM <= 0) return
-      drawPdfScaleBar(doc, panel.scaleBar.lengthUM, barMM, rect, scaleBarConfig, false)
+      if (barMM > 0) drawPdfScaleBar(doc, panel.scaleBar.lengthUM, barMM, rect, scaleBarConfig, false)
     })
   }
 
-  // 3) Inset 源图矢量选框 + 矢量连线 + 高分放大内容 + 矢量微缩标尺
   for (const inset of insets) {
     const idx = panels.findIndex((p) => p.id === inset.sourcePanelId)
     if (idx < 0) continue
@@ -429,12 +846,10 @@ export async function downloadFigurePdf(input: FigureRenderInput, dpi: number): 
     }
     const [ir, ig, ib] = hexToRgb(inset.color)
 
-    // 源图 ROI 矢量框
     doc.setDrawColor(ir, ig, ib)
     doc.setLineWidth(Math.max(0.24, inset.borderMM * 0.85))
     doc.rect(roiRect.x, roiRect.y, roiRect.w, roiRect.h, 'S')
 
-    // 连接折线（纯矢量）
     if (inset.connect) {
       doc.setLineWidth(Math.max(0.2, inset.borderMM * 0.65))
       for (const [a, b] of connectorPairs(roiRect, box)) {
@@ -442,7 +857,6 @@ export async function downloadFigurePdf(input: FigureRenderInput, dpi: number): 
       }
     }
 
-    // 放大框位图内容
     const iw = Math.max(2, Math.round((box.w / MM_PER_INCH) * dpi))
     const ih = Math.max(2, Math.round((box.h / MM_PER_INCH) * dpi))
     const tile = createCanvas(iw, ih)
@@ -462,7 +876,6 @@ export async function downloadFigurePdf(input: FigureRenderInput, dpi: number): 
     doc.rect(box.x, box.y, box.w, box.h, 'S')
   }
 
-  // 4) 科研矢量标注
   for (const ann of annotations) {
     const [r, g, b] = hexToRgb(ann.color)
     const [cr, cg, cb] = hexToRgb(contrastHex(ann.color))
@@ -519,17 +932,14 @@ export async function downloadFigurePdf(input: FigureRenderInput, dpi: number): 
         doc.setTextColor(r, g, b)
         doc.text(txt, ann.x1MM, ty)
       } else {
-        // CJK 文字以 600 DPI 透明位图精准嵌入，彻底避免 PDF 缺字乱码
         const ss = 600 / 96
         const tmp = createCanvas(Math.round(mmToPx(60) * ss), Math.round(mmToPx(14) * ss))
-        const tctx = ctx2d(tmp)
-        drawAnnotation(tctx, { ...ann, x1MM: 1, y1MM: 1 }, ss)
+        drawAnnotation(ctx2d(tmp), { ...ann, x1MM: 1, y1MM: 1 }, ss)
         doc.addImage(tmp.toDataURL('image/png'), 'PNG', ann.x1MM - 1, ann.y1MM - 1, 60, 14)
       }
     }
   }
 
-  // 5) 锁定物理磅值的纯矢量面板标号
   if (labelConfig.enabled) {
     const [lr, lg, lb] = hexToRgb(labelConfig.color)
     doc.setFont(pdfFontName(labelConfig.font), labelConfig.bold ? 'bold' : 'normal')
@@ -548,15 +958,7 @@ export async function downloadFigurePdf(input: FigureRenderInput, dpi: number): 
         const by = labelConfig.sizePt * PT_TO_MM * 0.18
         if (labelConfig.backdrop === 'white') doc.setFillColor(255, 255, 255)
         else doc.setFillColor(18, 20, 24)
-        doc.roundedRect(
-          box.xMM - bx,
-          box.yMM - by,
-          textW + bx * 2,
-          textH + by * 2,
-          0.6,
-          0.6,
-          'F',
-        )
+        doc.roundedRect(box.xMM - bx, box.yMM - by, textW + bx * 2, textH + by * 2, 0.6, 0.6, 'F')
       }
 
       doc.setTextColor(lr, lg, lb)
@@ -564,10 +966,9 @@ export async function downloadFigurePdf(input: FigureRenderInput, dpi: number): 
     })
   }
 
-  doc.save(`figscale-vector-${dpi}dpi-${round1(canvasW)}x${round1(canvasH)}mm.pdf`)
+  doc.save(`${prefix}-vector-${dpi}dpi-${round1(canvasW)}x${round1(canvasH)}mm.pdf`)
 }
 
-/** 导出单个选中面板（带非破坏性调节与物理标尺） */
 export async function downloadSinglePanel(
   panel: PanelSlot,
   figure: FigureItem,
@@ -582,8 +983,7 @@ export async function downloadSinglePanel(
   const ctx = ctx2d(canvas)
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, w, h)
-  const processed = getProcessedCanvas(figure, panel.adjustments)
-  drawViewport(ctx, processed, w, h, panel.fit, panel.viewport)
+  drawViewport(ctx, getProcessedCanvas(figure, panel.adjustments), w, h, panel.fit, panel.viewport)
 
   if (scaleBarConfig.enabled && panel.scaleBar.enabled && figure.umPerPx) {
     const localRect: MmRect = { x: 0, y: 0, w: rect.w, h: rect.h }
@@ -595,9 +995,7 @@ export async function downloadSinglePanel(
       panel.viewport,
       panel.adjustments,
     )
-    if (barMM > 0) {
-      drawScaleBar(ctx, panel.scaleBar.lengthUM, barMM, localRect, scaleBarConfig, supersample)
-    }
+    if (barMM > 0) drawScaleBar(ctx, panel.scaleBar.lengthUM, barMM, localRect, scaleBarConfig, supersample)
   }
   const raw = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!raw) throw new Error('单面板导出失败')
@@ -605,11 +1003,8 @@ export async function downloadSinglePanel(
   triggerDownload(blob, `figscale-panel-${panel.label}-${dpi}dpi.png`)
 }
 
-/**
- * 学术诚信溯源清单（参考 FigureJ 理念）：
- * 完整记录每张源图 SHA-256 哈希、非破坏性线性调节参数、标尺校准来源与时间戳。
- */
 export function downloadProvenanceJson(params: {
+  sheetTitle: string
   layout: LayoutState
   canvasW: number
   canvasH: number
@@ -619,11 +1014,20 @@ export function downloadProvenanceJson(params: {
   insets: InsetBox[]
   annotations: FigureAnnotation[]
   legendText: string
+  methodsDisclosure: string
+  duplications: DuplicationMatch[]
 }): void {
   const manifest = {
-    schema: 'figscale.provenance.v2',
+    schema: 'figscale.provenance.v3',
     generatedAt: new Date().toISOString(),
+    figureTitle: params.sheetTitle,
     offlineVerified: true,
+    quarepLiMiCompliant: params.duplications.length === 0,
+    duplicationScreening: {
+      engine: 'local-8-pose-zncc-and-patch-overlap',
+      conflictCount: params.duplications.length,
+      matches: params.duplications,
+    },
     outputSpec: {
       journalId: params.layout.journalId,
       widthMM: round1(params.canvasW),
@@ -635,6 +1039,7 @@ export function downloadProvenanceJson(params: {
       const fig = p.figureId ? params.figureMap.get(p.figureId) : undefined
       return {
         label: p.label,
+        headerTag: p.headerTag ?? null,
         span: { colSpan: p.colSpan, rowSpan: p.rowSpan },
         source: fig
           ? {
@@ -648,22 +1053,22 @@ export function downloadProvenanceJson(params: {
           : null,
         viewport: p.viewport,
         fit: p.fit,
-        linearAdjustments: p.adjustments,
+        quarepAdjustments: p.adjustments,
         scaleBar: p.scaleBar,
       }
     }),
     insets: params.insets,
     annotations: params.annotations,
     figureLegend: params.legendText,
+    methodsDisclosure: params.methodsDisclosure,
   }
-  const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' })
   triggerDownload(
-    blob,
+    new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }),
     `figscale-provenance-${round1(params.canvasW)}x${round1(params.canvasH)}mm.json`,
   )
 }
 
-/* ---------------- 工程文件 .figscale.json 保存与恢复 ---------------- */
+/* ---------------- 多图工程 .figscale.json 存取（兼容 v2 与 v3） ---------------- */
 
 interface SerializedFigure {
   id: string
@@ -678,39 +1083,24 @@ interface SerializedFigure {
   dataUrl: string
 }
 
-interface SerializedProject {
-  schema: 'figscale.project.v2'
+interface SerializedProjectV3 {
+  schema: 'figscale.project.v3'
   savedAt: string
-  layout: LayoutState
-  panels: PanelSlot[]
-  labelConfig: LabelConfig
-  scaleBarConfig: ScaleBarConfig
-  insets: InsetBox[]
-  annotations: FigureAnnotation[]
-  legendText: string
+  activeSheetId: string
+  sheets: FigureSheet[]
   figures: SerializedFigure[]
 }
 
 export function downloadProjectFile(params: {
-  layout: LayoutState
-  panels: PanelSlot[]
+  sheets: FigureSheet[]
+  activeSheetId: string
   figures: FigureItem[]
-  labelConfig: LabelConfig
-  scaleBarConfig: ScaleBarConfig
-  insets: InsetBox[]
-  annotations: FigureAnnotation[]
-  legendText: string
 }): void {
-  const payload: SerializedProject = {
-    schema: 'figscale.project.v2',
+  const payload: SerializedProjectV3 = {
+    schema: 'figscale.project.v3',
     savedAt: new Date().toISOString(),
-    layout: params.layout,
-    panels: params.panels,
-    labelConfig: params.labelConfig,
-    scaleBarConfig: params.scaleBarConfig,
-    insets: params.insets,
-    annotations: params.annotations,
-    legendText: params.legendText,
+    activeSheetId: params.activeSheetId,
+    sheets: params.sheets,
     figures: params.figures.map((f) => ({
       id: f.id,
       name: f.name,
@@ -724,24 +1114,21 @@ export function downloadProjectFile(params: {
       dataUrl: f.canvas.toDataURL('image/png'),
     })),
   }
-  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' })
-  triggerDownload(blob, `figscale-project-${new Date().toISOString().slice(0, 10)}.figscale.json`)
+  triggerDownload(
+    new Blob([JSON.stringify(payload)], { type: 'application/json' }),
+    `figscale-manuscript-${new Date().toISOString().slice(0, 10)}.figscale.json`,
+  )
 }
 
 export async function loadProjectFile(file: File): Promise<{
-  layout: LayoutState
-  panels: PanelSlot[]
+  sheets: FigureSheet[]
+  activeSheetId: string
   figures: FigureItem[]
-  labelConfig: LabelConfig
-  scaleBarConfig: ScaleBarConfig
-  insets: InsetBox[]
-  annotations: FigureAnnotation[]
-  legendText: string
 }> {
   const text = await file.text()
-  const raw = JSON.parse(text) as Partial<SerializedProject>
-  if (raw.schema !== 'figscale.project.v2' || !Array.isArray(raw.figures) || !raw.layout || !raw.panels) {
-    throw new Error('无效的 FigScale v2 工程文件')
+  const raw = JSON.parse(text) as Partial<SerializedProjectV3>
+  if (raw.schema !== 'figscale.project.v3' || !Array.isArray(raw.figures) || !Array.isArray(raw.sheets)) {
+    throw new Error('请载入有效的 FigScale v3 工程文件 (.figscale.json)')
   }
 
   const figures: FigureItem[] = []
@@ -771,13 +1158,8 @@ export async function loadProjectFile(file: File): Promise<{
   }
 
   return {
-    layout: raw.layout,
-    panels: raw.panels,
+    sheets: raw.sheets,
+    activeSheetId: raw.activeSheetId ?? raw.sheets[0]?.id ?? '',
     figures,
-    labelConfig: raw.labelConfig!,
-    scaleBarConfig: raw.scaleBarConfig!,
-    insets: raw.insets ?? [],
-    annotations: raw.annotations ?? [],
-    legendText: raw.legendText ?? '',
   }
 }

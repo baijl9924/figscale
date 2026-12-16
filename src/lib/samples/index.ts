@@ -1,11 +1,18 @@
 import type {
   FigureAnnotation,
   FigureItem,
+  FigureSheet,
   InsetBox,
   LayoutState,
   PanelSlot,
 } from '../../types'
-import { defaultAdjustments, defaultPanelScaleBar, defaultViewport } from '../../types'
+import {
+  defaultAdjustments,
+  defaultLabelConfig,
+  defaultPanelScaleBar,
+  defaultScaleBarConfig,
+  defaultViewport,
+} from '../../types'
 import { makeThumbnail } from '../canvas'
 import { computeLayout } from '../geometry'
 import { detectInstrumentStrip } from '../imageProcessing'
@@ -48,7 +55,7 @@ export const SAMPLE_SPECS: SampleSpec[] = [
   {
     key: 'fluorescence',
     name: '荧光双通道细胞',
-    note: '红核 + 绿骨架（可测色盲）',
+    note: '红核 + 绿骨架（可测色盲/拆通道）',
     umPerPx: 20 / 160,
     calibrationSource: '40× 物镜标定 (0.125 µm/px)',
     draw: drawFluorescence,
@@ -99,7 +106,7 @@ export function buildSampleFigure(spec: SampleSpec): FigureItem {
   }
 }
 
-export type DemoSceneId = 'nature-hero' | 'grid-2x2' | 'cell-blot-span'
+export type DemoSceneId = 'nature-hero' | 'split-channel' | 'cell-blot-span' | 'integrity-audit'
 
 export interface DemoSceneMeta {
   id: DemoSceneId
@@ -114,29 +121,35 @@ export const DEMO_SCENES: DemoSceneMeta[] = [
     desc: '左跨2行电镜放大连线 + 右双通道荧光与晶格',
   },
   {
-    id: 'grid-2x2',
-    title: 'Nature 四联标准（2×2）',
-    desc: 'SEM / 晶格 / 红绿荧光 / IHC 组织四联对照',
+    id: 'split-channel',
+    title: 'PLOS 荧光拆通道范式（1×3）',
+    desc: '单通道灰度对照 + 品红/青 Merge + 同步 ROI',
   },
   {
     id: 'cell-blot-span',
     title: 'Cell 通栏混合（1+3）',
     desc: '顶部通栏 Western Blot + 下排三联显微表征',
   },
+  {
+    id: 'integrity-audit',
+    title: '学术诚信排雷演练（查重+过曝）',
+    desc: '内置 90° 旋转误贴冲突 + 高光截断 + 未裁黑条',
+  },
 ]
 
 function makeSlot(
   index: number,
   fig: FigureItem,
-  opts: Partial<Pick<PanelSlot, 'colSpan' | 'rowSpan' | 'fit' | 'adjustments'>> = {},
+  opts: Partial<Pick<PanelSlot, 'colSpan' | 'rowSpan' | 'fit' | 'adjustments' | 'headerTag' | 'syncSelected'>> = {},
 ): PanelSlot {
   return {
     id: uid('panel'),
     label: panelLabel(index),
     figureId: fig.id,
+    headerTag: opts.headerTag,
     fit: opts.fit ?? 'cover',
     viewport: defaultViewport(),
-    syncSelected: false,
+    syncSelected: opts.syncSelected ?? false,
     colSpan: opts.colSpan ?? 1,
     rowSpan: opts.rowSpan ?? 1,
     scaleBar: defaultPanelScaleBar(suggestBarLength(fig)),
@@ -144,17 +157,15 @@ function makeSlot(
   }
 }
 
-/** 构造即开即惊艳的示范组图场景（全部纯本地离屏合成，零外部请求） */
-export function buildDemoScene(sceneId: DemoSceneId): {
-  figures: FigureItem[]
-  layout: LayoutState
-  panels: PanelSlot[]
-  insets: InsetBox[]
-  annotations: FigureAnnotation[]
-} {
-  const byKey = new Map<SampleKey, FigureItem>()
-  for (const spec of SAMPLE_SPECS) {
-    byKey.set(spec.key, buildSampleFigure(spec))
+export function buildDemoSheet(
+  sceneId: DemoSceneId,
+  existingByKey?: Map<SampleKey, FigureItem>,
+): { figures: FigureItem[]; sheet: FigureSheet } {
+  const byKey = existingByKey ?? new Map<SampleKey, FigureItem>()
+  if (!existingByKey) {
+    for (const spec of SAMPLE_SPECS) {
+      byKey.set(spec.key, buildSampleFigure(spec))
+    }
   }
   const figures = Array.from(byKey.values())
   const fNano = byKey.get('sem-nano')!
@@ -175,7 +186,7 @@ export function buildDemoScene(sceneId: DemoSceneId): {
       colSpan: 2,
       rowSpan: 2,
       fit: 'cover',
-      adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 76 },
+      adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 101 },
     })
     const p1 = makeSlot(1, fFluor, { colSpan: 1, rowSpan: 1, fit: 'cover' })
     const p2 = makeSlot(2, fLattice, {
@@ -188,6 +199,7 @@ export function buildDemoScene(sceneId: DemoSceneId): {
     const figureMap = new Map(figures.map((f) => [f.id, f]))
     const computed = computeLayout(layout, panels, figureMap)
     const r0 = computed.rects[0]
+    const r2 = computed.rects[2]
 
     const insets: InsetBox[] = [
       {
@@ -203,8 +215,6 @@ export function buildDemoScene(sceneId: DemoSceneId): {
         showScaleBar: true,
       },
     ]
-
-    const r2 = computed.rects[2]
     const annotations: FigureAnnotation[] = [
       {
         id: uid('ann'),
@@ -233,7 +243,59 @@ export function buildDemoScene(sceneId: DemoSceneId): {
       },
     ]
 
-    return { figures, layout, panels, insets, annotations }
+    return {
+      figures,
+      sheet: {
+        id: uid('sheet'),
+        title: 'Fig 1',
+        layout,
+        panels,
+        labelConfig: defaultLabelConfig(),
+        scaleBarConfig: defaultScaleBarConfig(),
+        insets,
+        annotations,
+        legendText: '',
+      },
+    }
+  }
+
+  if (sceneId === 'split-channel') {
+    const layout: LayoutState = {
+      journalId: 'nature-2col',
+      widthMM: 183,
+      grid: { cols: 3, gapMM: 2.5, marginMM: 2 },
+      aspectMode: 'uniform',
+      panelAspect: 4 / 3,
+    }
+    const p0 = makeSlot(0, fFluor, {
+      headerTag: 'Nuclei (Ch1)',
+      syncSelected: true,
+      adjustments: { ...defaultAdjustments(), channelMode: 'red', lut: 'grays' },
+    })
+    const p1 = makeSlot(1, fFluor, {
+      headerTag: 'F-actin (Ch2)',
+      syncSelected: true,
+      adjustments: { ...defaultAdjustments(), channelMode: 'green', lut: 'grays' },
+    })
+    const p2 = makeSlot(2, fFluor, {
+      headerTag: 'Merge (M/C)',
+      syncSelected: true,
+      adjustments: { ...defaultAdjustments(), channelMode: 'rgb', lut: 'magenta-cyan' },
+    })
+    return {
+      figures,
+      sheet: {
+        id: uid('sheet'),
+        title: 'Fig 2 · Split',
+        layout,
+        panels: [p0, p1, p2],
+        labelConfig: defaultLabelConfig(),
+        scaleBarConfig: defaultScaleBarConfig(),
+        insets: [],
+        annotations: [],
+        legendText: '',
+      },
+    }
   }
 
   if (sceneId === 'cell-blot-span') {
@@ -247,17 +309,29 @@ export function buildDemoScene(sceneId: DemoSceneId): {
     const p0 = makeSlot(0, fBlot, { colSpan: 3, rowSpan: 1, fit: 'contain' })
     p0.scaleBar.enabled = false
     const p1 = makeSlot(1, fNano, {
-      colSpan: 1,
-      rowSpan: 1,
-      fit: 'cover',
-      adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 76 },
+      adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 101 },
     })
-    const p2 = makeSlot(2, fFluor, { colSpan: 1, rowSpan: 1, fit: 'cover' })
-    const p3 = makeSlot(3, fIhc, { colSpan: 1, rowSpan: 1, fit: 'cover' })
-    return { figures, layout, panels: [p0, p1, p2, p3], insets: [], annotations: [] }
+    const p2 = makeSlot(2, fFluor, {
+      adjustments: { ...defaultAdjustments(), lut: 'magenta-cyan' },
+    })
+    const p3 = makeSlot(3, fIhc)
+    return {
+      figures,
+      sheet: {
+        id: uid('sheet'),
+        title: 'Fig 2 · Blot',
+        layout,
+        panels: [p0, p1, p2, p3],
+        labelConfig: defaultLabelConfig(),
+        scaleBarConfig: defaultScaleBarConfig(),
+        insets: [],
+        annotations: [],
+        legendText: '',
+      },
+    }
   }
 
-  // grid-2x2（保留一个未裁黑条的 SEM 样本，方便直接演示质检自动检测到仪器黑条！）
+  // integrity-audit: 专门演示 Proofig 式 90° 旋转误贴查重 + HiLo 过曝截断 + 未裁黑条 + 红绿冲突
   const layout: LayoutState = {
     journalId: 'nature-2col',
     widthMM: 183,
@@ -265,14 +339,59 @@ export function buildDemoScene(sceneId: DemoSceneId): {
     aspectMode: 'uniform',
     panelAspect: 4 / 3,
   }
-  const p0 = makeSlot(0, fNano, { colSpan: 1, rowSpan: 1, fit: 'cover' })
-  const p1 = makeSlot(1, fLattice, {
-    colSpan: 1,
-    rowSpan: 1,
-    fit: 'cover',
-    adjustments: { ...defaultAdjustments(), cropBottomPx: fLattice.detectedStripPx ?? 76 },
+  const p0 = makeSlot(0, fNano, {
+    headerTag: 'Control',
+    adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 101 },
   })
-  const p2 = makeSlot(2, fFluor, { colSpan: 1, rowSpan: 1, fit: 'cover' })
-  const p3 = makeSlot(3, fIhc, { colSpan: 1, rowSpan: 1, fit: 'cover' })
-  return { figures, layout, panels: [p0, p1, p2, p3], insets: [], annotations: [] }
+  const p1 = makeSlot(1, fFluor, {
+    headerTag: 'Treated (Over-sat)',
+    adjustments: { ...defaultAdjustments(), maxVal: 135 },
+  })
+  const p2 = makeSlot(2, fNano, {
+    headerTag: 'Sample B (90° Dup!)',
+    adjustments: {
+      ...defaultAdjustments(),
+      cropBottomPx: fNano.detectedStripPx ?? 101,
+      rotation: 90,
+    },
+  })
+  const p3 = makeSlot(3, fLattice, {
+    headerTag: 'Raw Strip',
+  })
+  return {
+    figures,
+    sheet: {
+      id: uid('sheet'),
+      title: 'Fig S1 · Audit',
+      layout,
+      panels: [p0, p1, p2, p3],
+      labelConfig: defaultLabelConfig(),
+      scaleBarConfig: defaultScaleBarConfig(),
+      insets: [],
+      annotations: [],
+      legendText: '',
+    },
+  }
+}
+
+/** 启动默认多图工程：预置 Fig 1 (Nature 1+2 焦点) + Fig 2 (PLOS 拆通道)，零外链秒开 */
+export function buildInitialProject(): {
+  figures: FigureItem[]
+  sheets: FigureSheet[]
+  activeSheetId: string
+} {
+  const byKey = new Map<SampleKey, FigureItem>()
+  for (const spec of SAMPLE_SPECS) {
+    byKey.set(spec.key, buildSampleFigure(spec))
+  }
+  const figures = Array.from(byKey.values())
+  const s1 = buildDemoSheet('nature-hero', byKey).sheet
+  const s2 = buildDemoSheet('split-channel', byKey).sheet
+  s1.title = 'Fig 1'
+  s2.title = 'Fig 2 · Split'
+  return {
+    figures,
+    sheets: [s1, s2],
+    activeSheetId: s1.id,
+  }
 }

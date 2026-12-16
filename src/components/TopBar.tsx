@@ -110,7 +110,7 @@ export function TopBar({
 
   return (
     <header className="studio-surface flex h-[44px] shrink-0 items-center gap-2 overflow-visible border-b px-3 whitespace-nowrap">
-      {/* 品牌字标 + 期刊规格快速切换 */}
+      {/* 品牌字标 + 期刊规格 */}
       <div className="flex shrink-0 items-center gap-2">
         <div className="flex shrink-0 items-baseline gap-1.5 select-none">
           <span className="text-[14px] font-semibold tracking-tight text-[#18191d] dark:text-[#f2f4f8]">
@@ -123,7 +123,7 @@ export function TopBar({
 
         <select
           aria-label="目标期刊规格"
-          className="fs-select h-[26px] w-[136px] shrink-0 text-[11.5px]"
+          className="fs-select h-[26px] w-[132px] shrink-0 text-[11.5px]"
           value={layout.journalId}
           onChange={(e) => {
             const value = e.target.value
@@ -142,7 +142,7 @@ export function TopBar({
         </select>
       </div>
 
-      {/* 中央画布直觉工具条 */}
+      {/* 中央画布工具条 */}
       <div className="mx-auto flex shrink-0 items-center gap-1">
         <div className="fs-seg shrink-0">
           {tools.map((t) => {
@@ -171,7 +171,6 @@ export function TopBar({
               type="button"
               data-active={annotateKind === 'arrow'}
               className="fs-seg-item shrink-0 gap-1 whitespace-nowrap px-1.5"
-              title="拖拽绘制指向箭头"
               onClick={() => onAnnotateKindChange('arrow')}
             >
               <ArrowUpRight size={12} />
@@ -181,7 +180,6 @@ export function TopBar({
               type="button"
               data-active={annotateKind === 'rect'}
               className="fs-seg-item shrink-0 gap-1 whitespace-nowrap px-1.5"
-              title="拖拽绘制高亮矩形框"
               onClick={() => onAnnotateKindChange('rect')}
             >
               <Square size={11} />
@@ -191,7 +189,6 @@ export function TopBar({
               type="button"
               data-active={annotateKind === 'text'}
               className="fs-seg-item shrink-0 gap-1 whitespace-nowrap px-1.5"
-              title="点击放置文字 / 显著性星号"
               onClick={() => onAnnotateKindChange('text')}
             >
               <Type size={12} />
@@ -224,9 +221,12 @@ export function TopBar({
         </button>
       </div>
 
-      {/* 右侧：视觉盲审/色盲核验 + 工程存取 + 统一导出 + 主题 */}
+      {/* 右侧：色盲/盲审/HiLo 核验 + 工程存取 + 5 格式出版导出 + 主题 */}
       <div className="flex shrink-0 items-center gap-1.5">
-        <div className="hidden shrink-0 items-center gap-1 lg:flex" title="Machado (2009) 色觉障碍与 BT.709 黑白盲审预览">
+        <div
+          className="hidden shrink-0 items-center gap-1 lg:flex"
+          title="Machado (2009) 色盲模拟 · BT.709 黑白盲审 · ImageJ HiLo 过曝体检"
+        >
           <Eye size={13} className="shrink-0 text-[#6b707d]" />
           <div className="fs-seg shrink-0">
             {VISION_MODE_OPTIONS.map((opt) => (
@@ -248,7 +248,7 @@ export function TopBar({
               data-active={splitCurtain}
               className="fs-btn-ghost h-[26px] shrink-0 whitespace-nowrap px-1.5 text-[11px]"
               onClick={onToggleSplitCurtain}
-              title="开启左右可拖动分屏对比帘（左原图 / 右核验）"
+              title="切换左右可拖动分屏对比帘（左原图 / 右核验）"
             >
               <Columns2 size={13} className="shrink-0" />
               分屏
@@ -263,7 +263,7 @@ export function TopBar({
           className="fs-btn-ghost w-[26px] shrink-0 px-0"
           onClick={onSaveProject}
           disabled={busy}
-          title="保存本地工程 (.figscale.json)"
+          title="保存多图工程 (.figscale.json)"
           aria-label="保存工程"
         >
           <Save size={13} />
@@ -273,7 +273,7 @@ export function TopBar({
           className="fs-btn-ghost w-[26px] shrink-0 px-0"
           onClick={() => loadInputRef.current?.click()}
           disabled={busy}
-          title="载入本地工程 (.figscale.json)"
+          title="载入工程 (.figscale.json)"
           aria-label="载入工程"
         >
           <FolderOpen size={13} />
@@ -290,7 +290,6 @@ export function TopBar({
           }}
         />
 
-        {/* 统一出版级导出菜单 */}
         <div className="relative shrink-0" ref={menuRef}>
           <button
             type="button"
@@ -302,13 +301,16 @@ export function TopBar({
           >
             <Download size={13} className="shrink-0" />
             导出
-            <ChevronDown size={12} className={`shrink-0 transition-transform ${exportOpen ? 'rotate-180' : ''}`} />
+            <ChevronDown
+              size={12}
+              className={`shrink-0 transition-transform ${exportOpen ? 'rotate-180' : ''}`}
+            />
           </button>
 
           {exportOpen ? (
             <div
               role="menu"
-              className="studio-elevated absolute right-0 top-[calc(100%+6px)] z-50 w-[268px] rounded-[5px] border p-2.5 shadow-popover"
+              className="studio-elevated absolute right-0 top-[calc(100%+6px)] z-50 w-[284px] rounded-[5px] border p-2.5 whitespace-normal shadow-popover"
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-[#5c606c] dark:text-[#969ba8]">
@@ -355,7 +357,7 @@ export function TopBar({
                       24-bit 无压缩 · 含 {exportDpi} DPI 物理标签
                     </div>
                   </div>
-                  <span className="text-[10.5px] font-medium text-[#2563eb]">期刊推荐</span>
+                  <span className="text-[10.5px] font-medium text-[#2563eb]">SCI 首选</span>
                 </button>
 
                 <button
@@ -372,10 +374,50 @@ export function TopBar({
                       印刷级矢量 PDF (.pdf)
                     </div>
                     <div className="text-[10.5px] text-[#6b707d]">
-                      标号 / 标尺 / 箭头全矢量，放大 800% 锐利
+                      标号 / 标尺 / 箭头全矢量，800% 锐利
                     </div>
                   </div>
                   <span className="text-[10.5px] text-[#6b707d]">矢量</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center justify-between rounded-[4px] px-2 py-1.5 text-left hover:bg-[#f0f1f4] dark:hover:bg-[#2f333c]"
+                  onClick={() => {
+                    setExportOpen(false)
+                    onExport('svg', exportDpi, withProvenance)
+                  }}
+                >
+                  <div>
+                    <div className="text-[12px] font-medium text-[#18191d] dark:text-[#f2f4f8]">
+                      可编辑分层 SVG (.svg)
+                    </div>
+                    <div className="text-[10.5px] text-[#6b707d]">
+                      直连 Illustrator / Inkscape / PPT 二次精修
+                    </div>
+                  </div>
+                  <span className="text-[10.5px] text-[#6b707d]">分层</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center justify-between rounded-[4px] px-2 py-1.5 text-left hover:bg-[#f0f1f4] dark:hover:bg-[#2f333c]"
+                  onClick={() => {
+                    setExportOpen(false)
+                    onExport('html', exportDpi, withProvenance)
+                  }}
+                >
+                  <div>
+                    <div className="text-[12px] font-medium text-[#18191d] dark:text-[#f2f4f8]">
+                      交互审稿自证包 (.html)
+                    </div>
+                    <div className="text-[10.5px] text-[#6b707d]">
+                      单文件离线含原图/成图对比滑杆与 SHA-256
+                    </div>
+                  </div>
+                  <span className="text-[10.5px] text-[#15803d] dark:text-[#4ade80]">审稿</span>
                 </button>
 
                 <button
@@ -391,9 +433,7 @@ export function TopBar({
                     <div className="text-[12px] font-medium text-[#18191d] dark:text-[#f2f4f8]">
                       高分无损 PNG (.png)
                     </div>
-                    <div className="text-[10.5px] text-[#6b707d]">
-                      已注入 pHYs 物理分辨率块，体积轻巧
-                    </div>
+                    <div className="text-[10.5px] text-[#6b707d]">已注入 pHYs 物理分辨率块</div>
                   </div>
                 </button>
               </div>
@@ -408,7 +448,7 @@ export function TopBar({
                   className="rounded accent-[#2563eb]"
                 />
                 <FileJson size={12} className="shrink-0 text-[#6b707d]" />
-                <span>同步下载诚信溯源 provenance.json</span>
+                <span>同步下载 QUAREP-LiMi provenance.json</span>
               </label>
 
               {hasSelectedPanelFigure ? (
@@ -429,7 +469,7 @@ export function TopBar({
 
         <button
           type="button"
-          className="fs-btn-ghost w-[26px] px-0"
+          className="fs-btn-ghost w-[26px] shrink-0 px-0"
           onClick={onToggleTheme}
           title={theme === 'dark' ? '切换浅色工作台' : '切换深色暗房'}
           aria-label="切换主题"

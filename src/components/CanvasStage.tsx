@@ -19,13 +19,16 @@ import type {
 } from '../types'
 import { MAX_VIEWPORT_ZOOM, MIN_VIEWPORT_ZOOM } from '../types'
 import { clampViewport, drawViewport, fitScale, viewportRect } from '../lib/canvas'
-import { renderFigureToCanvas } from '../lib/export'
+import { drawColorbar, SCIENTIFIC_LUTS } from '../lib/colormaps'
+import { drawPanelHeaderTag, renderFigureToCanvas } from '../lib/export'
+import type { DuplicationMatch } from '../lib/forensics'
 import { clamp, mmToPx, MM_TO_PX, round1 } from '../lib/geometry'
 import { getProcessedCanvas } from '../lib/imageProcessing'
 import {
   clampRoi,
   insetHeightMM,
   magnificationOf,
+  normToPaperMM,
   paperMMToNorm,
   roiPaperMM,
   type InsetMapContext,
@@ -62,6 +65,17 @@ interface CanvasStageProps {
   visionMode: VisionMode
   splitCurtain: boolean
   dark: boolean
+  duplications: DuplicationMatch[]
+  highlightDuplications: boolean
+  autoSnappedCalib: {
+    panelId: string
+    figureId: string
+    x1: number
+    y: number
+    x2: number
+    pxLength: number
+  } | null
+  onClearAutoSnap: () => void
   onSelectPanel: (id: string | null) => void
   onSelectInset: (id: string | null) => void
   onSelectAnnotation: (id: string | null) => void
@@ -162,8 +176,25 @@ function PanelView({
     if (figure) {
       const processed = getProcessedCanvas(figure, panel.adjustments)
       drawViewport(ctx, processed, bw, bh, panel.fit, panel.viewport)
+
+      if (panel.adjustments.showColorbar && SCIENTIFIC_LUTS[panel.adjustments.lut]?.table) {
+        const cbW = Math.max(6, bw * 0.025)
+        const cbH = Math.min(bh * 0.48, bw * 0.28)
+        drawColorbar(
+          ctx,
+          panel.adjustments.lut,
+          bw - cbW - Math.max(6, bw * 0.02),
+          bh * 0.16,
+          cbW,
+          cbH,
+          Math.max(9, bw * 0.02),
+        )
+      }
+      if (panel.headerTag?.trim()) {
+        drawPanelHeaderTag(ctx, panel.headerTag.trim(), { x: 0, y: 0, w: rect.w, h: rect.h }, scale)
+      }
     }
-  }, [rect.w, rect.h, panel.fit, panel.viewport, panel.adjustments, figure])
+  }, [rect.w, rect.h, panel.fit, panel.viewport, panel.adjustments, panel.headerTag, figure])
 
   const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -297,7 +328,7 @@ function PanelView({
             event.dataTransfer.setData(PANEL_MIME, panel.id)
             event.dataTransfer.effectAllowed = 'move'
           }}
-          className={`absolute right-1 top-1 z-30 grid h-4 w-4 cursor-grab place-items-center rounded-[3px] bg-black/55 text-white transition-opacity hover:bg-[#2563eb] ${
+          className={`absolute left-1/2 top-1 z-30 grid h-4 w-5 -translate-x-1/2 cursor-grab place-items-center rounded-[3px] bg-black/55 text-white transition-opacity hover:bg-[#2563eb] ${
             selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
           }`}
         >
@@ -397,6 +428,10 @@ export function CanvasStage({
   visionMode,
   splitCurtain,
   dark,
+  duplications,
+  highlightDuplications,
+  autoSnappedCalib,
+  onClearAutoSnap,
   onSelectPanel,
   onSelectInset,
   onSelectAnnotation,
@@ -1137,25 +1172,68 @@ export function CanvasStage({
     setSplitPct(pct)
   }
 
+  // 当外部触发「自动吸附旧标尺」时，自动推导出画布 mm 线段并展示内联输入框
+  const derivedSnapLine = useMemo<CalibLine | null>(() => {
+    if (!autoSnappedCalib) return null
+    const idx = panels.findIndex((p) => p.id === autoSnappedCalib.panelId)
+    const panel = idx >= 0 ? panels[idx] : undefined
+    const rect = idx >= 0 ? computed.rects[idx] : undefined
+    const fig = figureMap.get(autoSnappedCalib.figureId)
+    if (!panel || !rect || !fig) return null
+    const processed = getProcessedCanvas(fig, panel.adjustments)
+    const map: InsetMapContext = {
+      rect,
+      figure: fig,
+      fit: panel.fit,
+      viewport: panel.viewport,
+      adjustments: panel.adjustments,
+    }
+    const u1 = autoSnappedCalib.x1 / Math.max(1, processed.width)
+    const u2 = autoSnappedCalib.x2 / Math.max(1, processed.width)
+    const v = autoSnappedCalib.y / Math.max(1, processed.height)
+    const p1 = normToPaperMM(u1, v, map)
+    const p2 = normToPaperMM(u2, v, map)
+    return {
+      panelId: panel.id,
+      figureId: fig.id,
+      x1MM: p1.x,
+      y1MM: p1.y,
+      x2MM: p2.x,
+      y2MM: p2.y,
+      srcX1: autoSnappedCalib.x1,
+      srcY1: autoSnappedCalib.y,
+      srcX2: autoSnappedCalib.x2,
+      srcY2: autoSnappedCalib.y,
+      pxDist: autoSnappedCalib.pxLength,
+      clientX: Math.round(window.innerWidth * 0.5),
+      clientY: Math.round(window.innerHeight * 0.52),
+    }
+  }, [autoSnappedCalib, panels, computed.rects, figureMap])
+
+  const effectiveCalibPending = calibPending ?? derivedSnapLine
+
   const commitCalibration = () => {
-    if (!calibPending) return
+    if (!effectiveCalibPending) return
     const num = Number(calibValue)
-    if (!Number.isFinite(num) || num <= 0 || calibPending.pxDist <= 0) return
+    if (!Number.isFinite(num) || num <= 0 || effectiveCalibPending.pxDist <= 0) return
     const factor = calibUnit === 'nm' ? 0.001 : calibUnit === 'mm' ? 1000 : 1
     const umTotal = num * factor
-    const umPerPx = umTotal / calibPending.pxDist
+    const umPerPx = umTotal / effectiveCalibPending.pxDist
     onApplyCalibration(
-      calibPending.figureId,
-      calibPending.panelId,
+      effectiveCalibPending.figureId,
+      effectiveCalibPending.panelId,
       umPerPx,
-      `画布拉线校准 (${num} ${calibUnit} = ${calibPending.pxDist.toFixed(1)} px)`,
+      autoSnappedCalib
+        ? `自动吸附旧标尺 (${num} ${calibUnit} = ${effectiveCalibPending.pxDist.toFixed(1)} px)`
+        : `画布拉线校准 (${num} ${calibUnit} = ${effectiveCalibPending.pxDist.toFixed(1)} px)`,
       calibAutoCrop,
     )
     setCalibPending(null)
+    onClearAutoSnap()
     onExitTempTool()
   }
 
-  const activeCalibLine = tool === 'calibrate' ? (calibDragging ?? calibPending) : null
+  const activeCalibLine = tool === 'calibrate' ? (calibDragging ?? effectiveCalibPending) : derivedSnapLine
   const activeInsetCreate = tool === 'inset' ? insetCreate : null
   const activeAnnCreate = tool === 'annotate' ? annCreate : null
   const activeCalibPanel = activeCalibLine
@@ -1474,7 +1552,52 @@ export function CanvasStage({
               ) : null}
             </svg>
 
-            {/* Machado 2009 / 灰度盲审 视觉核验覆盖层（支持整图与分屏对比帘） */}
+            {/* 防误贴重复 / 重叠冲突警示框叠加层（Proofig / Imagetwin 范式） */}
+            {highlightDuplications && duplications.length > 0
+              ? duplications.map((dup) => {
+                  const idxA = panels.findIndex((p) => p.id === dup.panelAId)
+                  const idxB = panels.findIndex((p) => p.id === dup.panelBId)
+                  const rA = idxA >= 0 ? computed.rects[idxA] : undefined
+                  const rB = idxB >= 0 ? computed.rects[idxB] : undefined
+                  const pct = Math.round(dup.similarity * 100)
+                  return (
+                    <Fragment key={dup.id}>
+                      {rA ? (
+                        <div
+                          className="pointer-events-none absolute z-[33] border-2 border-[#dc2626] bg-[#dc2626]/10"
+                          style={{
+                            left: mmToPx(rA.x),
+                            top: mmToPx(rA.y),
+                            width: mmToPx(rA.w),
+                            height: mmToPx(rA.h),
+                          }}
+                        >
+                          <span className="absolute bottom-1.5 left-1.5 whitespace-nowrap rounded-[3px] bg-[#dc2626] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            重复冲突 / {dup.panelBLabel} ({pct}%)
+                          </span>
+                        </div>
+                      ) : null}
+                      {rB ? (
+                        <div
+                          className="pointer-events-none absolute z-[33] border-2 border-[#dc2626] bg-[#dc2626]/10"
+                          style={{
+                            left: mmToPx(rB.x),
+                            top: mmToPx(rB.y),
+                            width: mmToPx(rB.w),
+                            height: mmToPx(rB.h),
+                          }}
+                        >
+                          <span className="absolute bottom-1.5 left-1.5 whitespace-nowrap rounded-[3px] bg-[#dc2626] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            {dup.transform} ({pct}%)
+                          </span>
+                        </div>
+                      ) : null}
+                    </Fragment>
+                  )
+                })
+              : null}
+
+            {/* Machado 2009 / 灰度盲审 / HiLo 视觉核验覆盖层（支持整图与分屏对比帘） */}
             {visionMode !== 'normal' ? (
               <>
                 <canvas
@@ -1554,22 +1677,22 @@ export function CanvasStage({
             />
           ) : null}
 
-          {/* 拉线完成后弹出的内联标尺物理长度校准气泡 */}
-          {tool === 'calibrate' && calibPending && activeCalibFig && activeCalibPanel ? (
+          {/* 拉线或自动吸附完成后弹出的内联标尺物理长度校准气泡 */}
+          {effectiveCalibPending && activeCalibFig && activeCalibPanel ? (
             <div
-              className="studio-elevated fixed z-50 w-[248px] rounded-[5px] border p-3 shadow-popover"
+              className="studio-elevated fixed z-50 w-[256px] rounded-[5px] border p-3 shadow-popover"
               style={{
-                left: clamp(calibPending.clientX + 12, 260, window.innerWidth - 280),
-                top: clamp(calibPending.clientY - 24, 60, window.innerHeight - 210),
+                left: clamp(effectiveCalibPending.clientX + 12, 260, window.innerWidth - 280),
+                top: clamp(effectiveCalibPending.clientY - 24, 60, window.innerHeight - 210),
               }}
               onPointerDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-semibold text-[#18191d] dark:text-[#f2f4f8]">
-                  输入旧标尺真实长度
+                  {autoSnappedCalib ? '已自动吸附旧标尺' : '输入旧标尺真实长度'}
                 </span>
                 <span className="text-[10.5px] tabular-nums text-[#6b707d]">
-                  {calibPending.pxDist.toFixed(1)} px
+                  {effectiveCalibPending.pxDist.toFixed(1)} px
                 </span>
               </div>
               <div className="mt-2 flex items-center gap-1.5">
@@ -1582,7 +1705,10 @@ export function CanvasStage({
                   onChange={(e) => setCalibValue(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') commitCalibration()
-                    if (e.key === 'Escape') setCalibPending(null)
+                    if (e.key === 'Escape') {
+                      setCalibPending(null)
+                      onClearAutoSnap()
+                    }
                   }}
                   className="fs-input flex-1 text-left"
                 />
@@ -1609,7 +1735,14 @@ export function CanvasStage({
                 </label>
               ) : null}
               <div className="mt-2.5 flex justify-end gap-1.5">
-                <button type="button" className="fs-btn" onClick={() => setCalibPending(null)}>
+                <button
+                  type="button"
+                  className="fs-btn"
+                  onClick={() => {
+                    setCalibPending(null)
+                    onClearAutoSnap()
+                  }}
+                >
                   取消
                 </button>
                 <button type="button" className="fs-btn fs-btn-primary" onClick={commitCalibration}>

@@ -1,12 +1,10 @@
 import type { FigureItem, PanelAdjustments } from '../types'
 import { createCanvas, ctx2d } from './canvas'
+import { SCIENTIFIC_LUTS } from './colormaps'
 import { clamp } from './geometry'
 
 /**
- * 精准检测 SEM / TEM 电镜图底部的纯黑仪器信息栏高度：
- * - 底部边界必须为高纯度黑底（无荧光彩色像素），排除暗场荧光图误报；
- * - 允许信息栏内部出现文字与自带标尺（要求每行纯黑占比 >= 45% 且无彩度像素）；
- * - 校验黑栏上方 16 行必须存在真实亮场/灰场图像过渡（非全黑背景），彻底杜绝荧光图误报。
+ * 精准检测 SEM / TEM 电镜图底部的纯黑仪器信息栏高度（拒绝暗场荧光图误报）。
  */
 export function detectInstrumentStrip(canvas: HTMLCanvasElement): number {
   const w = canvas.width
@@ -43,7 +41,6 @@ export function detectInstrumentStrip(canvas: HTMLCanvasElement): number {
     }
   }
 
-  // 底边 3 行必须几乎纯黑且无荧光彩色
   for (let offset = 0; offset < 3; offset++) {
     const s = rowStats(maxScan - 1 - offset)
     if (s.blackRatio < 0.85 || s.coloredRatio > 0.02) return 0
@@ -65,7 +62,6 @@ export function detectInstrumentStrip(canvas: HTMLCanvasElement): number {
 
   if (stripRows < 24 || stripRows >= maxScan - 12) return 0
 
-  // 校验黑条正上方 12 行存在真实非纯黑显微图（拒绝全黑底暗场荧光显微图）
   const checkStart = Math.max(0, maxScan - stripRows - 14)
   const checkEnd = Math.max(checkStart + 1, maxScan - stripRows - 2)
   let aboveBlackSum = 0
@@ -83,33 +79,124 @@ export function detectInstrumentStrip(canvas: HTMLCanvasElement): number {
   const avgAboveLuma = aboveLumaSum / rowsChecked
   const avgAboveColored = aboveColoredSum / rowsChecked
 
-  // 若上方本身就是大面积纯黑暗场（如荧光显微），判定并非仪器黑栏
   if (avgAboveBlack > 0.45 || avgAboveLuma < 18 || avgAboveColored > 0.25) return 0
-
   return stripRows
 }
 
-/** 判断是否存在需要离屏重绘的非默认线性调节 */
 export function hasActiveAdjustments(adj?: PanelAdjustments): boolean {
   if (!adj) return false
   return (
-    adj.brightness !== 100 ||
-    adj.contrast !== 100 ||
+    adj.minVal !== 0 ||
+    adj.maxVal !== 255 ||
+    Math.abs(adj.gamma - 1) > 0.005 ||
     adj.invert ||
     adj.rotation !== 0 ||
     adj.cropBottomPx > 0 ||
-    adj.cvdRemap !== 'none'
+    adj.channelMode !== 'rgb' ||
+    adj.lut !== 'none'
   )
+}
+
+export interface HistogramStats {
+  /** 256 级亮度分布（归一化 0..1） */
+  bins: Float32Array
+  /** 当前处理后像素等于 0（欠曝截断）占比（0..1） */
+  underClippedRatio: number
+  /** 当前处理后像素等于 255（过曝饱和截断）占比（0..1） */
+  overClippedRatio: number
+  /** ImageJ 推荐 0.1%–99.9% 无损自动线性拉伸建议 [min, max] */
+  autoMin: number
+  autoMax: number
+}
+
+/** 计算原图（经黑条裁切与通道提取后）的 256 级直方图，以及当前线性窗应用后的过曝/欠曝截断率 */
+export function computePanelHistogram(
+  figure: FigureItem,
+  adj: PanelAdjustments,
+): HistogramStats {
+  const cropBottom = clamp(Math.round(adj.cropBottomPx), 0, Math.max(0, figure.height - 20))
+  const srcH = Math.max(1, figure.height - cropBottom)
+  const sw = Math.min(180, figure.width)
+  const sh = Math.max(1, Math.round((srcH / Math.max(1, figure.width)) * sw))
+
+  const tmp = createCanvas(sw, sh)
+  const ctx = ctx2d(tmp)
+  ctx.drawImage(figure.canvas, 0, 0, figure.width, srcH, 0, 0, sw, sh)
+  const data = ctx.getImageData(0, 0, sw, sh).data
+
+  const counts = new Uint32Array(256)
+  const total = sw * sh
+  let under = 0
+  let over = 0
+  const span = Math.max(1, adj.maxVal - adj.minVal)
+  const invGamma = 1 / Math.max(0.2, adj.gamma)
+
+  for (let i = 0; i < total; i++) {
+    const o = i * 4
+    let v: number
+    if (adj.channelMode === 'red') v = data[o]
+    else if (adj.channelMode === 'green') v = data[o + 1]
+    else if (adj.channelMode === 'blue') v = data[o + 2]
+    else v = Math.round(0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2])
+    counts[v]++
+
+    // 评估当前 Min/Max/Gamma 窗映射后的饱和截断情况
+    let mapped = (v - adj.minVal) / span
+    if (mapped <= 0) mapped = 0
+    else if (mapped >= 1) mapped = 1
+    else if (Math.abs(adj.gamma - 1) > 0.005) mapped = Math.pow(mapped, invGamma)
+    const outByte = adj.invert ? 255 - Math.round(mapped * 255) : Math.round(mapped * 255)
+    if (outByte <= 0) under++
+    if (outByte >= 255) over++
+  }
+
+  let maxBin = 1
+  for (let i = 0; i < 256; i++) {
+    if (counts[i] > maxBin) maxBin = counts[i]
+  }
+  const bins = new Float32Array(256)
+  for (let i = 0; i < 256; i++) {
+    // 轻微 log 压缩放，防止暗场背景 0 值把其余直方图压成一条线
+    bins[i] = Math.log1p(counts[i]) / Math.log1p(maxBin)
+  }
+
+  // 计算 0.2% 和 99.8% 分位点供一键 Auto-Stretch
+  const lowTarget = total * 0.002
+  const highTarget = total * 0.998
+  let acc = 0
+  let autoMin = 0
+  let autoMax = 255
+  let foundLow = false
+  for (let i = 0; i < 256; i++) {
+    acc += counts[i]
+    if (!foundLow && acc >= lowTarget) {
+      autoMin = i
+      foundLow = true
+    }
+    if (acc >= highTarget) {
+      autoMax = Math.max(autoMin + 8, i)
+      break
+    }
+  }
+
+  return {
+    bins,
+    underClippedRatio: under / Math.max(1, total),
+    overClippedRatio: over / Math.max(1, total),
+    autoMin,
+    autoMax,
+  }
 }
 
 const processedCache = new WeakMap<HTMLCanvasElement, Map<string, HTMLCanvasElement>>()
 
 function adjustmentKey(adj: PanelAdjustments): string {
-  return `${adj.brightness}|${adj.contrast}|${adj.invert ? 1 : 0}|${adj.rotation}|${Math.round(adj.cropBottomPx)}|${adj.cvdRemap}`
+  return `${adj.minVal}|${adj.maxVal}|${adj.gamma.toFixed(2)}|${adj.invert ? 1 : 0}|${adj.rotation}|${Math.round(adj.cropBottomPx)}|${adj.channelMode}|${adj.lut}`
 }
 
 /**
- * 获取应用了非破坏性线性调节后的离屏画布（按参数哈希 WeakMap 缓存）。
+ * QUAREP-LiMi 非破坏性离屏渲染引擎：
+ * 按严格顺序执行：底部黑条无损裁切 -> 正交旋转 -> 通道提取 -> Min/Max 线性窗 -> 反色 -> 科学色表 LUT。
  */
 export function getProcessedCanvas(
   figure: FigureItem,
@@ -156,56 +243,105 @@ export function getProcessedCanvas(
   ctx.restore()
 
   const needsPixelOp =
-    adj.brightness !== 100 || adj.contrast !== 100 || adj.invert || adj.cvdRemap !== 'none'
+    adj.minVal !== 0 ||
+    adj.maxVal !== 255 ||
+    Math.abs(adj.gamma - 1) > 0.005 ||
+    adj.invert ||
+    adj.channelMode !== 'rgb' ||
+    adj.lut !== 'none'
 
   if (needsPixelOp) {
     const img = ctx.getImageData(0, 0, outW, outH)
     const d = img.data
-    const bFactor = adj.brightness / 100
-    const cFactor = adj.contrast / 100
-    const invert = adj.invert
-    const remap = adj.cvdRemap === 'magenta-cyan'
+    const minV = clamp(adj.minVal, 0, 254)
+    const maxV = clamp(adj.maxVal, minV + 1, 255)
+    const span = maxV - minV
+    const invGamma = 1 / Math.max(0.2, adj.gamma)
+    const useGamma = Math.abs(adj.gamma - 1) > 0.005
+
+    // 预构建 256 级线性/Gamma 映射表，极速 O(1) 查表
+    const ramp = new Uint8Array(256)
+    for (let i = 0; i < 256; i++) {
+      let t = (i - minV) / span
+      if (t <= 0) t = 0
+      else if (t >= 1) t = 1
+      else if (useGamma) t = Math.pow(t, invGamma)
+      let v = Math.round(t * 255)
+      if (adj.invert) v = 255 - v
+      ramp[i] = v
+    }
+
+    const lutDef = SCIENTIFIC_LUTS[adj.lut]
+    const lutTable = lutDef?.table
+    const isMagentaCyan = adj.lut === 'magenta-cyan'
+    const ch = adj.channelMode
 
     for (let i = 0; i < d.length; i += 4) {
       let r = d[i]
       let g = d[i + 1]
       let b = d[i + 2]
 
-      if (remap) {
-        const maxC = Math.max(r, g, b)
-        const minC = Math.min(r, g, b)
-        const sat = maxC > 0 ? (maxC - minC) / maxC : 0
-        if (sat > 0.14) {
-          const redSig = Math.max(0, r - b * 0.35)
-          const greenSig = Math.max(0, g - b * 0.25)
-          const nr = clamp(redSig * 1.05 + b * 0.25, 0, 255)
-          const ng = clamp(greenSig * 1.02 + b * 0.25, 0, 255)
-          const nb = clamp(redSig * 0.92 + greenSig * 0.65 + b * 0.5, 0, 255)
-          r = nr
-          g = ng
-          b = nb
+      if (ch === 'red') {
+        const v = ramp[r]
+        if (lutTable) {
+          r = lutTable[v * 3]
+          g = lutTable[v * 3 + 1]
+          b = lutTable[v * 3 + 2]
+        } else {
+          r = v
+          g = v
+          b = v
+        }
+      } else if (ch === 'green') {
+        const v = ramp[g]
+        if (lutTable) {
+          r = lutTable[v * 3]
+          g = lutTable[v * 3 + 1]
+          b = lutTable[v * 3 + 2]
+        } else {
+          r = v
+          g = v
+          b = v
+        }
+      } else if (ch === 'blue') {
+        const v = ramp[b]
+        if (lutTable) {
+          r = lutTable[v * 3]
+          g = lutTable[v * 3 + 1]
+          b = lutTable[v * 3 + 2]
+        } else {
+          r = v
+          g = v
+          b = v
+        }
+      } else {
+        // RGB 全彩通道
+        r = ramp[r]
+        g = ramp[g]
+        b = ramp[b]
+
+        if (isMagentaCyan) {
+          const maxC = Math.max(r, g, b)
+          const minC = Math.min(r, g, b)
+          const sat = maxC > 0 ? (maxC - minC) / maxC : 0
+          if (sat > 0.14) {
+            const redSig = Math.max(0, r - b * 0.35)
+            const greenSig = Math.max(0, g - b * 0.25)
+            r = clamp(Math.round(redSig * 1.05 + b * 0.25), 0, 255)
+            g = clamp(Math.round(greenSig * 1.02 + b * 0.25), 0, 255)
+            b = clamp(Math.round(redSig * 0.92 + greenSig * 0.65 + b * 0.5), 0, 255)
+          }
+        } else if (lutTable) {
+          const luma = Math.min(255, Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b))
+          r = lutTable[luma * 3]
+          g = lutTable[luma * 3 + 1]
+          b = lutTable[luma * 3 + 2]
         }
       }
 
-      if (bFactor !== 1) {
-        r *= bFactor
-        g *= bFactor
-        b *= bFactor
-      }
-      if (cFactor !== 1) {
-        r = (r - 128) * cFactor + 128
-        g = (g - 128) * cFactor + 128
-        b = (b - 128) * cFactor + 128
-      }
-      if (invert) {
-        r = 255 - r
-        g = 255 - g
-        b = 255 - b
-      }
-
-      d[i] = r < 0 ? 0 : r > 255 ? 255 : r
-      d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g
-      d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : b
+      d[i] = r
+      d[i + 1] = g
+      d[i + 2] = b
     }
 
     ctx.putImageData(img, 0, 0)

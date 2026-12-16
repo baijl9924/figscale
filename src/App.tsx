@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { AlertTriangle, Loader2, Plus, X } from 'lucide-react'
 import { CanvasStage } from './components/CanvasStage'
 import { LeftPanel } from './components/LeftPanel'
 import { RightPanel } from './components/RightPanel'
@@ -8,9 +8,11 @@ import { useTheme } from './hooks/useTheme'
 import {
   downloadFigurePdf,
   downloadFigurePng,
+  downloadFigureSvg,
   downloadFigureTiff,
   downloadProjectFile,
   downloadProvenanceJson,
+  downloadReviewerHtml,
   downloadSinglePanel,
   exportPixelSize,
   loadProjectFile,
@@ -21,9 +23,22 @@ import { importImageFiles } from './lib/imageImport'
 import { detectInstrumentStrip } from './lib/imageProcessing'
 import { insetHeightMM } from './lib/inset'
 import type { SpanningLayoutTemplate } from './lib/journals'
-import { generateFigureLegend, runQualityAudit, type QualityAction } from './lib/quality'
-import { buildDemoScene, type DemoSceneId } from './lib/samples'
+import {
+  generateFigureLegend,
+  generateMethodsDisclosure,
+  runQualityAudit,
+  type QualityAction,
+} from './lib/quality'
+import {
+  SAMPLE_SPECS,
+  buildDemoSheet,
+  buildInitialProject,
+  buildSampleFigure,
+  type DemoSceneId,
+  type SampleKey,
+} from './lib/samples'
 import { suggestBarLength } from './lib/scalebar'
+import { detectBakedScaleBar } from './lib/scalebarDetect'
 import { nextFrame, panelLabel, uid } from './lib/utils'
 import type {
   AnnotationKind,
@@ -32,15 +47,14 @@ import type {
   ExportFormat,
   FigureAnnotation,
   FigureItem,
+  FigureSheet,
   InsetBox,
   InsetRoi,
-  LabelConfig,
   LayoutState,
   PanelAdjustments,
   PanelScaleBar,
   PanelSlot,
   PanelViewport,
-  ScaleBarConfig,
   VisionMode,
 } from './types'
 import {
@@ -52,6 +66,15 @@ import {
 } from './types'
 
 const MAX_HISTORY = 40
+
+const LUT_SYNC_KEYS: Array<keyof PanelAdjustments> = [
+  'minVal',
+  'maxVal',
+  'gamma',
+  'invert',
+  'lut',
+  'showColorbar',
+]
 
 function newPanel(index: number, colSpan = 1, rowSpan = 1): PanelSlot {
   return {
@@ -68,6 +91,26 @@ function newPanel(index: number, colSpan = 1, rowSpan = 1): PanelSlot {
   }
 }
 
+function createEmptySheet(index: number): FigureSheet {
+  return {
+    id: uid('sheet'),
+    title: `Fig ${index}`,
+    layout: {
+      journalId: 'nature-2col',
+      widthMM: 183,
+      grid: { cols: 2, gapMM: 2.5, marginMM: 2 },
+      aspectMode: 'uniform',
+      panelAspect: 4 / 3,
+    },
+    panels: [newPanel(0), newPanel(1), newPanel(2), newPanel(3)],
+    labelConfig: defaultLabelConfig(),
+    scaleBarConfig: defaultScaleBarConfig(),
+    insets: [],
+    annotations: [],
+    legendText: '',
+  }
+}
+
 function relabel(panels: PanelSlot[]): PanelSlot[] {
   return panels.map((panel, i) =>
     panel.label === panelLabel(i) ? panel : { ...panel, label: panelLabel(i) },
@@ -78,24 +121,30 @@ function cloneSnapshot(s: EditorSnapshot): EditorSnapshot {
   return structuredClone(s)
 }
 
+interface AutoSnappedCalib {
+  panelId: string
+  figureId: string
+  x1: number
+  y: number
+  x2: number
+  pxLength: number
+}
+
 export default function App() {
   const { theme, toggleTheme } = useTheme()
 
-  // 首屏直接预载 Nature 跨栏焦点示范组图（0.5 秒呈现出版级工作台，不显示惨白空屏）
-  const initialScene = useMemo(() => buildDemoScene('nature-hero'), [])
+  // 启动直接载入多图工作簿：Fig 1 (Nature 跨栏焦点) + Fig 2 · Split (PLOS 单通道灰度+品红青 Merge)
+  const initialProject = useMemo(() => buildInitialProject(), [])
 
-  const [figures, setFigures] = useState<FigureItem[]>(initialScene.figures)
-  const [layout, setLayout] = useState<LayoutState>(initialScene.layout)
-  const [panels, setPanels] = useState<PanelSlot[]>(initialScene.panels)
-  const [labelConfig, setLabelConfig] = useState<LabelConfig>(() => defaultLabelConfig())
-  const [scaleBarConfig, setScaleBarConfig] = useState<ScaleBarConfig>(() => defaultScaleBarConfig())
-  const [insets, setInsets] = useState<InsetBox[]>(initialScene.insets)
-  const [annotations, setAnnotations] = useState<FigureAnnotation[]>(initialScene.annotations)
-  const [legendText, setLegendText] = useState<string>('')
+  const [figures, setFigures] = useState<FigureItem[]>(initialProject.figures)
+  const [sheets, setSheets] = useState<FigureSheet[]>(initialProject.sheets)
+  const [activeSheetId, setActiveSheetId] = useState<string>(initialProject.activeSheetId)
+  const [editingSheetId, setEditingSheetId] = useState<string | null>(null)
+  const [editingTitle, setEditingTitle] = useState<string>('')
 
   const [activeSceneId, setActiveSceneId] = useState<DemoSceneId | null>('nature-hero')
   const [selectedPanelId, setSelectedPanelId] = useState<string | null>(
-    initialScene.panels[0]?.id ?? null,
+    initialProject.sheets[0]?.panels[0]?.id ?? null,
   )
   const [selectedInsetId, setSelectedInsetId] = useState<string | null>(null)
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null)
@@ -106,12 +155,21 @@ export default function App() {
   const [annotateKind, setAnnotateKind] = useState<AnnotationKind>('arrow')
   const [visionMode, setVisionMode] = useState<VisionMode>('normal')
   const [splitCurtain, setSplitCurtain] = useState(true)
+  const [highlightDuplications, setHighlightDuplications] = useState(false)
+  const [autoSnappedCalib, setAutoSnappedCalib] = useState<AutoSnappedCalib | null>(null)
 
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [fileDragOver, setFileDragOver] = useState(false)
 
-  // 撤销 / 重做历史栈
+  // 当前激活图版
+  const activeSheet = useMemo(
+    () => sheets.find((s) => s.id === activeSheetId) ?? sheets[0],
+    [sheets, activeSheetId],
+  )
+  const { layout, panels, labelConfig, scaleBarConfig, insets, annotations, legendText } = activeSheet
+
+  // 多图工作簿撤销 / 重做历史栈
   const pastRef = useRef<EditorSnapshot[]>([])
   const futureRef = useRef<EditorSnapshot[]>([])
   const [canUndo, setCanUndo] = useState(false)
@@ -121,6 +179,52 @@ export default function App() {
     setCanUndo(pastRef.current.length > 0)
     setCanRedo(futureRef.current.length > 0)
   }, [])
+
+  const currentSnapshot = useCallback(
+    (): EditorSnapshot => ({
+      sheets,
+      activeSheetId: activeSheet.id,
+    }),
+    [sheets, activeSheet.id],
+  )
+
+  const pushHistory = useCallback(() => {
+    pastRef.current.push(cloneSnapshot(currentSnapshot()))
+    if (pastRef.current.length > MAX_HISTORY) pastRef.current.shift()
+    futureRef.current = []
+    syncHistoryFlags()
+  }, [currentSnapshot, syncHistoryFlags])
+
+  const applySnapshot = useCallback((snap: EditorSnapshot) => {
+    if (snap.sheets.length > 0) {
+      setSheets(snap.sheets)
+      setActiveSheetId(snap.activeSheetId || snap.sheets[0].id)
+    }
+  }, [])
+
+  const handleUndo = useCallback(() => {
+    const prev = pastRef.current.pop()
+    if (!prev) return
+    futureRef.current.push(cloneSnapshot(currentSnapshot()))
+    applySnapshot(prev)
+    syncHistoryFlags()
+  }, [applySnapshot, currentSnapshot, syncHistoryFlags])
+
+  const handleRedo = useCallback(() => {
+    const next = futureRef.current.pop()
+    if (!next) return
+    pastRef.current.push(cloneSnapshot(currentSnapshot()))
+    applySnapshot(next)
+    syncHistoryFlags()
+  }, [applySnapshot, currentSnapshot, syncHistoryFlags])
+
+  const updateActiveSheet = useCallback(
+    (updater: (sheet: FigureSheet) => FigureSheet) => {
+      const targetId = activeSheet.id
+      setSheets((prev) => prev.map((s) => (s.id === targetId ? updater(s) : s)))
+    },
+    [activeSheet.id],
+  )
 
   const figureMap = useMemo(() => new Map(figures.map((f) => [f.id, f])), [figures])
   const computed = useMemo(
@@ -142,52 +246,6 @@ export default function App() {
     [layout, computed, panels, figureMap, labelConfig, scaleBarConfig, insets],
   )
 
-  const currentSnapshot = useCallback(
-    (): EditorSnapshot => ({
-      layout,
-      panels,
-      labelConfig,
-      scaleBarConfig,
-      insets,
-      annotations,
-      legendText,
-    }),
-    [layout, panels, labelConfig, scaleBarConfig, insets, annotations, legendText],
-  )
-
-  const pushHistory = useCallback(() => {
-    pastRef.current.push(cloneSnapshot(currentSnapshot()))
-    if (pastRef.current.length > MAX_HISTORY) pastRef.current.shift()
-    futureRef.current = []
-    syncHistoryFlags()
-  }, [currentSnapshot, syncHistoryFlags])
-
-  const applySnapshot = useCallback((snap: EditorSnapshot) => {
-    setLayout(snap.layout)
-    setPanels(snap.panels)
-    setLabelConfig(snap.labelConfig)
-    setScaleBarConfig(snap.scaleBarConfig)
-    setInsets(snap.insets)
-    setAnnotations(snap.annotations)
-    setLegendText(snap.legendText)
-  }, [])
-
-  const handleUndo = useCallback(() => {
-    const prev = pastRef.current.pop()
-    if (!prev) return
-    futureRef.current.push(cloneSnapshot(currentSnapshot()))
-    applySnapshot(prev)
-    syncHistoryFlags()
-  }, [applySnapshot, currentSnapshot, syncHistoryFlags])
-
-  const handleRedo = useCallback(() => {
-    const next = futureRef.current.pop()
-    if (!next) return
-    pastRef.current.push(cloneSnapshot(currentSnapshot()))
-    applySnapshot(next)
-    syncHistoryFlags()
-  }, [applySnapshot, currentSnapshot, syncHistoryFlags])
-
   const selectedPanelIndex = panels.findIndex((p) => p.id === selectedPanelId)
   const selectedPanel = selectedPanelIndex >= 0 ? panels[selectedPanelIndex] : null
   const selectedFigure = selectedPanel?.figureId
@@ -198,7 +256,7 @@ export default function App() {
 
   useEffect(() => {
     if (!notice) return
-    const timer = window.setTimeout(() => setNotice(null), 4800)
+    const timer = window.setTimeout(() => setNotice(null), 5000)
     return () => window.clearTimeout(timer)
   }, [notice])
 
@@ -226,6 +284,7 @@ export default function App() {
       if (key === 'escape') {
         setTool('select')
         setArmedFigureId(null)
+        setAutoSnappedCalib(null)
       } else if (key === 'v') {
         setTool('select')
       } else if (key === 'r') {
@@ -237,18 +296,82 @@ export default function App() {
       } else if (key === 'delete' || key === 'backspace') {
         if (selectedAnnotationId) {
           pushHistory()
-          setAnnotations((prev) => prev.filter((a) => a.id !== selectedAnnotationId))
+          updateActiveSheet((s) => ({
+            ...s,
+            annotations: s.annotations.filter((a) => a.id !== selectedAnnotationId),
+          }))
           setSelectedAnnotationId(null)
         } else if (selectedInsetId) {
           pushHistory()
-          setInsets((prev) => prev.filter((i) => i.id !== selectedInsetId))
+          updateActiveSheet((s) => ({
+            ...s,
+            insets: s.insets.filter((i) => i.id !== selectedInsetId),
+          }))
           setSelectedInsetId(null)
         }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleUndo, handleRedo, selectedAnnotationId, selectedInsetId, pushHistory])
+  }, [handleUndo, handleRedo, selectedAnnotationId, selectedInsetId, pushHistory, updateActiveSheet])
+
+  /* ---------------- 多图版 Tab 管理（Fig 1 / Fig 2 / Fig S1） ---------------- */
+  const handleSelectSheet = useCallback(
+    (sheetId: string) => {
+      const target = sheets.find((s) => s.id === sheetId)
+      if (!target) return
+      setActiveSheetId(sheetId)
+      setSelectedPanelId(target.panels[0]?.id ?? null)
+      setSelectedInsetId(null)
+      setSelectedAnnotationId(null)
+      setAutoSnappedCalib(null)
+      setHighlightDuplications(false)
+      setSyncEnabled(target.panels.some((p) => p.syncSelected))
+    },
+    [sheets],
+  )
+
+  const handleAddSheet = useCallback(() => {
+    pushHistory()
+    const created = createEmptySheet(sheets.length + 1)
+    setSheets((prev) => [...prev, created])
+    setActiveSheetId(created.id)
+    setSelectedPanelId(created.panels[0]?.id ?? null)
+    setSelectedInsetId(null)
+    setSelectedAnnotationId(null)
+    setAutoSnappedCalib(null)
+    setHighlightDuplications(false)
+    setActiveSceneId(null)
+    setNotice(`已新建空白图版「${created.title}」`)
+  }, [pushHistory, sheets.length])
+
+  const handleRemoveSheet = useCallback(
+    (sheetId: string) => {
+      if (sheets.length <= 1) return
+      pushHistory()
+      const nextSheets = sheets.filter((s) => s.id !== sheetId)
+      setSheets(nextSheets)
+      if (activeSheetId === sheetId) {
+        const fallback = nextSheets[0]
+        setActiveSheetId(fallback.id)
+        setSelectedPanelId(fallback.panels[0]?.id ?? null)
+        setSelectedInsetId(null)
+        setSelectedAnnotationId(null)
+      }
+    },
+    [sheets, activeSheetId, pushHistory],
+  )
+
+  const commitRenameSheet = useCallback(() => {
+    if (!editingSheetId) return
+    const nextTitle = editingTitle.trim()
+    if (nextTitle) {
+      setSheets((prev) =>
+        prev.map((s) => (s.id === editingSheetId ? { ...s, title: nextTitle } : s)),
+      )
+    }
+    setEditingSheetId(null)
+  }, [editingSheetId, editingTitle])
 
   /* ---------------- 场景加载 / 本地导入 / 清空 ---------------- */
   const handleLoadScene = useCallback(
@@ -257,38 +380,60 @@ export default function App() {
       setBusy('正在本地生成科研演示场景…')
       try {
         await nextFrame()
-        const scene = buildDemoScene(sceneId)
-        setFigures(scene.figures)
-        setLayout(scene.layout)
-        setPanels(scene.panels)
-        setInsets(scene.insets)
-        setAnnotations(scene.annotations)
+        // 复用已有的内置示例 FigureItem，确保其它多图 Tab 的图片引用不会断开
+        const byKey = new Map<SampleKey, FigureItem>()
+        const newlyAdded: FigureItem[] = []
+        for (const spec of SAMPLE_SPECS) {
+          const existing = figures.find((f) => f.origin === 'sample' && f.name === spec.name)
+          if (existing) {
+            byKey.set(spec.key, existing)
+          } else {
+            const built = buildSampleFigure(spec)
+            byKey.set(spec.key, built)
+            newlyAdded.push(built)
+          }
+        }
+        if (newlyAdded.length > 0) {
+          setFigures((prev) => [...prev, ...newlyAdded])
+        }
+
+        const built = buildDemoSheet(sceneId, byKey)
+        const targetId = activeSheet.id
+        const replaced: FigureSheet = { ...built.sheet, id: targetId }
+        setSheets((prev) => prev.map((s) => (s.id === targetId ? replaced : s)))
         setActiveSceneId(sceneId)
         setVisionMode('normal')
-        setSelectedPanelId(scene.panels[0]?.id ?? null)
+        setHighlightDuplications(sceneId === 'integrity-audit')
+        setSyncEnabled(sceneId === 'split-channel')
+        setSelectedPanelId(replaced.panels[0]?.id ?? null)
         setSelectedInsetId(null)
         setSelectedAnnotationId(null)
-        setLegendText('')
-        setNotice('已切换本地科研演示场景（零网络请求）')
+        setAutoSnappedCalib(null)
+        setNotice(
+          sceneId === 'integrity-audit'
+            ? '已载入学术诚信排雷场景：请查看右侧「质检」面板中的 90° 误贴查重与高光过曝预警'
+            : '已切换本地科研演示场景（零网络请求）',
+        )
       } finally {
         setBusy(null)
       }
     },
-    [pushHistory],
+    [pushHistory, figures, activeSheet.id],
   )
 
   const handleClearAll = useCallback(() => {
     pushHistory()
+    const fresh = createEmptySheet(1)
     setFigures([])
-    setPanels([newPanel(0), newPanel(1), newPanel(2), newPanel(3)])
-    setLayout((prev) => ({ ...prev, grid: { ...prev.grid, cols: 2 } }))
-    setInsets([])
-    setAnnotations([])
+    setSheets([fresh])
+    setActiveSheetId(fresh.id)
     setActiveSceneId(null)
     setSelectedPanelId(null)
     setSelectedInsetId(null)
     setSelectedAnnotationId(null)
-    setLegendText('')
+    setAutoSnappedCalib(null)
+    setHighlightDuplications(false)
+    setSyncEnabled(false)
   }, [pushHistory])
 
   const handleImportFiles = useCallback(
@@ -301,8 +446,8 @@ export default function App() {
           pushHistory()
           setActiveSceneId(null)
           setFigures((prev) => [...prev, ...added])
-          setPanels((prev) => {
-            const next = prev.map((p) => ({ ...p }))
+          updateActiveSheet((sheet) => {
+            const next = sheet.panels.map((p) => ({ ...p }))
             let cursor = 0
             for (const fig of added) {
               while (cursor < next.length && next[cursor].figureId) cursor++
@@ -313,11 +458,12 @@ export default function App() {
                 ...next[cursor],
                 figureId: fig.id,
                 viewport: defaultViewport(),
+                adjustments: defaultAdjustments(),
                 scaleBar: defaultPanelScaleBar(suggestBarLength(fig)),
               }
               cursor++
             }
-            return relabel(next)
+            return { ...sheet, panels: relabel(next) }
           })
           if (calibratedNotes.length > 0) {
             setNotice(calibratedNotes.join('；'))
@@ -330,33 +476,35 @@ export default function App() {
         setBusy(null)
       }
     },
-    [pushHistory],
+    [pushHistory, updateActiveSheet],
   )
 
   /* ---------------- 布局与跨栏模板 / Smart Layout ---------------- */
   const handleLayoutChange = useCallback(
     (patch: Partial<LayoutState>) => {
       pushHistory()
-      setLayout((prev) => ({ ...prev, ...patch }))
+      updateActiveSheet((s) => ({ ...s, layout: { ...s.layout, ...patch } }))
     },
-    [pushHistory],
+    [pushHistory, updateActiveSheet],
   )
 
   const handleGridChange = useCallback(
     (patch: Partial<LayoutState['grid']>) => {
       pushHistory()
-      setLayout((prev) => ({ ...prev, grid: { ...prev.grid, ...patch } }))
+      updateActiveSheet((s) => ({
+        ...s,
+        layout: { ...s.layout, grid: { ...s.layout.grid, ...patch } },
+      }))
     },
-    [pushHistory],
+    [pushHistory, updateActiveSheet],
   )
 
   const handleApplyTemplate = useCallback(
     (tpl: SpanningLayoutTemplate) => {
       pushHistory()
-      setLayout((prev) => ({ ...prev, grid: { ...prev.grid, cols: tpl.cols } }))
-      setPanels((prev) => {
+      updateActiveSheet((s) => {
         const next: PanelSlot[] = tpl.slots.map((slot, idx) => {
-          const existing = prev[idx]
+          const existing = s.panels[idx]
           if (existing) {
             return {
               ...existing,
@@ -367,40 +515,50 @@ export default function App() {
           }
           return newPanel(idx, slot.colSpan, slot.rowSpan)
         })
-        return relabel(next)
+        return {
+          ...s,
+          layout: { ...s.layout, grid: { ...s.layout.grid, cols: tpl.cols } },
+          panels: relabel(next),
+        }
       })
       setNotice(`已应用「${tpl.label}」跨栏版式`)
     },
-    [pushHistory],
+    [pushHistory, updateActiveSheet],
   )
 
   const handleSmartLayout = useCallback(() => {
     pushHistory()
     const suggestion = computeSmartLayout(layout, panels, figureMap)
-    setLayout((prev) => ({
-      ...prev,
-      aspectMode: suggestion.aspectMode,
-      grid: { ...prev.grid, cols: suggestion.cols },
-    }))
-    setPanels((prev) =>
-      prev.map((p, i) => ({
+    updateActiveSheet((s) => ({
+      ...s,
+      layout: {
+        ...s.layout,
+        aspectMode: suggestion.aspectMode,
+        grid: { ...s.layout.grid, cols: suggestion.cols },
+      },
+      panels: s.panels.map((p, i) => ({
         ...p,
         colSpan: suggestion.spans[i]?.colSpan ?? 1,
         rowSpan: suggestion.spans[i]?.rowSpan ?? 1,
       })),
-    )
+    }))
     setNotice(`Smart Layout 已寻优：${suggestion.summary}`)
-  }, [pushHistory, layout, panels, figureMap])
+  }, [pushHistory, layout, panels, figureMap, updateActiveSheet])
 
-  /* ---------------- 面板 / 视口 / 标尺 / 线性调节 ---------------- */
+  /* ---------------- 面板 / 视口 / 标尺 / QUAREP 线性显示窗与公平锁 ---------------- */
   const handleRemoveFigure = useCallback(
     (id: string) => {
       pushHistory()
       setFigures((prev) => prev.filter((f) => f.id !== id))
-      setPanels((prev) =>
-        prev.map((p) =>
-          p.figureId === id ? { ...p, figureId: null, viewport: defaultViewport(), syncSelected: false } : p,
-        ),
+      setSheets((prev) =>
+        prev.map((s) => ({
+          ...s,
+          panels: s.panels.map((p) =>
+            p.figureId === id
+              ? { ...p, figureId: null, viewport: defaultViewport(), syncSelected: false }
+              : p,
+          ),
+        })),
       )
       setArmedFigureId((prev) => (prev === id ? null : prev))
     },
@@ -411,8 +569,9 @@ export default function App() {
     (panelId: string, figureId: string) => {
       pushHistory()
       const fig = figureMap.get(figureId)
-      setPanels((prev) =>
-        prev.map((p) =>
+      updateActiveSheet((s) => ({
+        ...s,
+        panels: s.panels.map((p) =>
           p.id === panelId
             ? {
                 ...p,
@@ -423,24 +582,24 @@ export default function App() {
               }
             : p,
         ),
-      )
+      }))
       setSelectedPanelId(panelId)
       setSelectedInsetId(null)
       setSelectedAnnotationId(null)
       setArmedFigureId(null)
     },
-    [figureMap, pushHistory],
+    [figureMap, pushHistory, updateActiveSheet],
   )
 
   const handleViewportChange = useCallback(
     (panelId: string, viewport: PanelViewport) => {
-      setPanels((prev) => {
-        const source = prev.find((p) => p.id === panelId)
-        if (!source) return prev
+      updateActiveSheet((s) => {
+        const source = s.panels.find((p) => p.id === panelId)
+        if (!source) return s
         const srcFig = source.figureId ? figureMap.get(source.figureId) : undefined
         const syncTargets = new Set<string>()
         if (syncEnabled && source.syncSelected && srcFig) {
-          for (const p of prev) {
+          for (const p of s.panels) {
             if (p.id === panelId || !p.syncSelected) continue
             const fig = p.figureId ? figureMap.get(p.figureId) : undefined
             if (fig && fig.width === srcFig.width && fig.height === srcFig.height) {
@@ -448,25 +607,31 @@ export default function App() {
             }
           }
         }
-        return prev.map((p) => (p.id === panelId || syncTargets.has(p.id) ? { ...p, viewport } : p))
+        return {
+          ...s,
+          panels: s.panels.map((p) =>
+            p.id === panelId || syncTargets.has(p.id) ? { ...p, viewport } : p,
+          ),
+        }
       })
     },
-    [figureMap, syncEnabled],
+    [figureMap, syncEnabled, updateActiveSheet],
   )
 
   const handleSwapPanels = useCallback(
     (aId: string, bId: string) => {
       pushHistory()
-      setPanels((prev) => {
-        const ai = prev.findIndex((p) => p.id === aId)
-        const bi = prev.findIndex((p) => p.id === bId)
-        if (ai < 0 || bi < 0 || ai === bi) return prev
-        const next = prev.map((p) => ({ ...p }))
+      updateActiveSheet((s) => {
+        const ai = s.panels.findIndex((p) => p.id === aId)
+        const bi = s.panels.findIndex((p) => p.id === bId)
+        if (ai < 0 || bi < 0 || ai === bi) return s
+        const next = s.panels.map((p) => ({ ...p }))
         const a = next[ai]
         const b = next[bi]
         next[ai] = {
           ...a,
           figureId: b.figureId,
+          headerTag: b.headerTag,
           fit: b.fit,
           viewport: b.viewport,
           syncSelected: b.syncSelected,
@@ -476,77 +641,248 @@ export default function App() {
         next[bi] = {
           ...b,
           figureId: a.figureId,
+          headerTag: a.headerTag,
           fit: a.fit,
           viewport: a.viewport,
           syncSelected: a.syncSelected,
           scaleBar: a.scaleBar,
           adjustments: a.adjustments,
         }
-        return next
+        return { ...s, panels: next }
       })
     },
-    [pushHistory],
+    [pushHistory, updateActiveSheet],
   )
 
   const handlePanelChange = useCallback(
     (panelId: string, patch: Partial<PanelSlot>) => {
       pushHistory()
-      setPanels((prev) => prev.map((p) => (p.id === panelId ? { ...p, ...patch } : p)))
+      updateActiveSheet((s) => ({
+        ...s,
+        panels: s.panels.map((p) => (p.id === panelId ? { ...p, ...patch } : p)),
+      }))
     },
-    [pushHistory],
+    [pushHistory, updateActiveSheet],
   )
 
-  const handlePanelScaleBarChange = useCallback((panelId: string, patch: Partial<PanelScaleBar>) => {
-    setPanels((prev) =>
-      prev.map((p) => (p.id === panelId ? { ...p, scaleBar: { ...p.scaleBar, ...patch } } : p)),
-    )
-  }, [])
+  const handlePanelScaleBarChange = useCallback(
+    (panelId: string, patch: Partial<PanelScaleBar>) => {
+      updateActiveSheet((s) => ({
+        ...s,
+        panels: s.panels.map((p) =>
+          p.id === panelId ? { ...p, scaleBar: { ...p.scaleBar, ...patch } } : p,
+        ),
+      }))
+    },
+    [updateActiveSheet],
+  )
 
+  // QUAREP-LiMi 对照组公平锁（Matched LUT Lock）：同锁组面板严格共享 Min/Max/Gamma/LUT 参数
   const handlePanelAdjustmentsChange = useCallback(
     (panelId: string, patch: Partial<PanelAdjustments>) => {
-      setPanels((prev) =>
-        prev.map((p) =>
-          p.id === panelId ? { ...p, adjustments: { ...p.adjustments, ...patch } } : p,
-        ),
-      )
+      updateActiveSheet((s) => {
+        const target = s.panels.find((p) => p.id === panelId)
+        if (!target) return s
+
+        // 当用户把当前面板加入公平锁时，若画布里已有其它公平锁面板，直接对齐到该锁组的窗口参数
+        if (patch.lutLocked === true && !target.adjustments.lutLocked) {
+          const peer = s.panels.find((p) => p.id !== panelId && p.adjustments.lutLocked)
+          if (peer) {
+            return {
+              ...s,
+              panels: s.panels.map((p) =>
+                p.id === panelId
+                  ? {
+                      ...p,
+                      adjustments: {
+                        ...p.adjustments,
+                        minVal: peer.adjustments.minVal,
+                        maxVal: peer.adjustments.maxVal,
+                        gamma: peer.adjustments.gamma,
+                        invert: peer.adjustments.invert,
+                        lut: peer.adjustments.lut,
+                        showColorbar: peer.adjustments.showColorbar,
+                        lutLocked: true,
+                      },
+                    }
+                  : p,
+              ),
+            }
+          }
+        }
+
+        const isLocked = patch.lutLocked ?? target.adjustments.lutLocked
+        const lutPatch: Partial<PanelAdjustments> = {}
+        let hasLutDelta = false
+        for (const k of LUT_SYNC_KEYS) {
+          if (k in patch) {
+            ;(lutPatch as Record<string, unknown>)[k] = patch[k]
+            hasLutDelta = true
+          }
+        }
+
+        return {
+          ...s,
+          panels: s.panels.map((p) => {
+            if (p.id === panelId) {
+              return { ...p, adjustments: { ...p.adjustments, ...patch } }
+            }
+            if (isLocked && hasLutDelta && p.adjustments.lutLocked) {
+              return { ...p, adjustments: { ...p.adjustments, ...lutPatch } }
+            }
+            return p
+          }),
+        }
+      })
     },
-    [],
+    [updateActiveSheet],
   )
 
   const handleAddPanel = useCallback(() => {
     pushHistory()
-    setPanels((prev) => relabel([...prev, newPanel(prev.length)]))
-  }, [pushHistory])
+    updateActiveSheet((s) => ({ ...s, panels: relabel([...s.panels, newPanel(s.panels.length)]) }))
+  }, [pushHistory, updateActiveSheet])
 
   const handleClearPanel = useCallback(
     (panelId: string) => {
       pushHistory()
-      setPanels((prev) =>
-        prev.map((p) =>
+      updateActiveSheet((s) => ({
+        ...s,
+        panels: s.panels.map((p) =>
           p.id === panelId
             ? {
                 ...p,
                 figureId: null,
+                headerTag: undefined,
                 viewport: defaultViewport(),
                 syncSelected: false,
                 adjustments: defaultAdjustments(),
               }
             : p,
         ),
-      )
+      }))
     },
-    [pushHistory],
+    [pushHistory, updateActiveSheet],
   )
 
   const handleRemovePanel = useCallback(
     (panelId: string) => {
       if (panels.length <= 1) return
       pushHistory()
-      setPanels((prev) => relabel(prev.filter((p) => p.id !== panelId)))
-      setInsets((prev) => prev.filter((i) => i.sourcePanelId !== panelId))
+      updateActiveSheet((s) => ({
+        ...s,
+        panels: relabel(s.panels.filter((p) => p.id !== panelId)),
+        insets: s.insets.filter((i) => i.sourcePanelId !== panelId),
+      }))
       setSelectedPanelId((prev) => (prev === panelId ? null : prev))
     },
-    [panels.length, pushHistory],
+    [panels.length, pushHistory, updateActiveSheet],
+  )
+
+  /* ---------------- 一键拆荧光单通道组图（PLOS Biology 2021 × OMERO.figure） ---------------- */
+  const handleSplitChannels = useCallback(
+    (panelId: string) => {
+      const srcPanel = panels.find((p) => p.id === panelId)
+      const fig = srcPanel?.figureId ? figureMap.get(srcPanel.figureId) : undefined
+      if (!srcPanel || !fig) return
+
+      pushHistory()
+      const suggestedBar = suggestBarLength(fig)
+      const baseAdj = {
+        ...srcPanel.adjustments,
+        lutLocked: false,
+      }
+      const mkChannelSlot = (
+        idx: number,
+        headerTag: string,
+        channelMode: PanelAdjustments['channelMode'],
+        lut: PanelAdjustments['lut'],
+      ): PanelSlot => ({
+        id: uid('panel'),
+        label: panelLabel(idx),
+        figureId: fig.id,
+        headerTag,
+        fit: srcPanel.fit,
+        viewport: { ...srcPanel.viewport },
+        syncSelected: true,
+        colSpan: 1,
+        rowSpan: 1,
+        scaleBar: { enabled: Boolean(fig.umPerPx), lengthUM: suggestedBar },
+        adjustments: { ...baseAdj, channelMode, lut },
+      })
+
+      const splitSheet: FigureSheet = {
+        id: uid('sheet'),
+        title: `Fig ${sheets.length + 1} · Split`,
+        layout: {
+          ...layout,
+          grid: { ...layout.grid, cols: 3 },
+          aspectMode: 'uniform',
+          panelAspect: 4 / 3,
+        },
+        panels: [
+          mkChannelSlot(0, 'Ch1 (Red→Gray)', 'red', 'grays'),
+          mkChannelSlot(1, 'Ch2 (Green→Gray)', 'green', 'grays'),
+          mkChannelSlot(2, 'Merge (M/C)', 'rgb', 'magenta-cyan'),
+        ],
+        labelConfig: { ...labelConfig },
+        scaleBarConfig: { ...scaleBarConfig },
+        insets: [],
+        annotations: [],
+        legendText: '',
+      }
+
+      setSheets((prev) => [...prev, splitSheet])
+      setActiveSheetId(splitSheet.id)
+      setSelectedPanelId(splitSheet.panels[0].id)
+      setSelectedInsetId(null)
+      setSelectedAnnotationId(null)
+      setSyncEnabled(true)
+      setNotice(`已新建「${splitSheet.title}」：Ch1 灰度 | Ch2 灰度 | 品红青 Merge（已开启同步裁剪 ROI）`)
+    },
+    [panels, figureMap, pushHistory, sheets.length, layout, labelConfig, scaleBarConfig],
+  )
+
+  /* ---------------- 自动视觉吸附底部旧标尺（SEM Scale-Bar Metrology） ---------------- */
+  const handleAutoSnapScaleBar = useCallback(
+    (panelId: string) => {
+      const panel = panels.find((p) => p.id === panelId)
+      const fig = panel?.figureId ? figureMap.get(panel.figureId) : undefined
+      if (!panel || !fig) return
+
+      const seg = detectBakedScaleBar(fig.canvas)
+      if (!seg) {
+        setTool('calibrate')
+        setNotice('未在底部检测到明显纯白水平旧标尺，已切换到手动拉线校准模式 (R)')
+        return
+      }
+
+      // 若之前已裁切底部黑条或旋转图像，先临时恢复原图坐标，确保吸附标尺线与底部条精准重合
+      if (panel.adjustments.cropBottomPx > 0 || panel.adjustments.rotation !== 0) {
+        pushHistory()
+        updateActiveSheet((s) => ({
+          ...s,
+          panels: s.panels.map((p) =>
+            p.id === panelId
+              ? { ...p, adjustments: { ...p.adjustments, cropBottomPx: 0, rotation: 0 } }
+              : p,
+          ),
+        }))
+      }
+
+      setSelectedPanelId(panelId)
+      setTool('calibrate')
+      setAutoSnappedCalib({
+        panelId,
+        figureId: fig.id,
+        x1: seg.x1,
+        y: seg.y,
+        x2: seg.x2,
+        pxLength: seg.pxLength,
+      })
+      setNotice(`已自动视觉吸附底部旧标尺（${seg.pxLength} px），输入物理数值并应用即可替换为矢量标尺`)
+    },
+    [panels, figureMap, pushHistory, updateActiveSheet],
   )
 
   /* ---------------- 画布拉线校准 / 框选 Inset / 矢量标注 ---------------- */
@@ -570,8 +906,9 @@ export default function App() {
         const stripPx = autoCropStrip
           ? (fig.detectedStripPx ?? detectInstrumentStrip(fig.canvas))
           : 0
-        setPanels((prev) =>
-          prev.map((p) =>
+        updateActiveSheet((s) => ({
+          ...s,
+          panels: s.panels.map((p) =>
             p.id === panelId
               ? {
                   ...p,
@@ -581,11 +918,12 @@ export default function App() {
                 }
               : p,
           ),
-        )
+        }))
       }
+      setAutoSnappedCalib(null)
       setNotice(`校准完成：${(umPerPx * 1000).toFixed(1)} nm/px（${sourceLabel}）`)
     },
-    [figureMap, pushHistory],
+    [figureMap, pushHistory, updateActiveSheet],
   )
 
   const handleCreateInsetFromRoi = useCallback(
@@ -614,47 +952,61 @@ export default function App() {
       temp.xMM = clamp(rect.x + rect.w - wMM - 2, 1, Math.max(1, computed.canvasW - wMM - 1))
       temp.yMM = clamp(rect.y + rect.h - hMM - 2, 1, Math.max(1, computed.canvasH - hMM - 1))
 
-      setInsets((prev) => [...prev, temp])
+      updateActiveSheet((s) => ({ ...s, insets: [...s.insets, temp] }))
       setSelectedInsetId(temp.id)
       setSelectedPanelId(panel.id)
       setSelectedAnnotationId(null)
     },
-    [panels, computed, figureMap, pushHistory],
+    [panels, computed, figureMap, pushHistory, updateActiveSheet],
   )
 
   const handleCreateAnnotation = useCallback(
     (ann: Omit<FigureAnnotation, 'id'>) => {
       pushHistory()
       const created: FigureAnnotation = { ...ann, id: uid('ann') }
-      setAnnotations((prev) => [...prev, created])
+      updateActiveSheet((s) => ({ ...s, annotations: [...s.annotations, created] }))
       setSelectedAnnotationId(created.id)
       setSelectedInsetId(null)
     },
-    [pushHistory],
+    [pushHistory, updateActiveSheet],
   )
 
+  /* ---------------- 8 维质检一键修复动作 ---------------- */
   const handleQualityAction = useCallback(
     (action: QualityAction) => {
-      pushHistory()
       if (action.type === 'fix-cvd') {
-        handlePanelAdjustmentsChange(action.panelId, { cvdRemap: 'magenta-cyan' })
+        pushHistory()
+        handlePanelAdjustmentsChange(action.panelId, { lut: 'magenta-cyan' })
         setVisionMode('deuteranopia')
         setSplitCurtain(true)
+        setSelectedPanelId(action.panelId)
         setNotice('已转为品红 / 青色盲安全通道，并开启绿盲分屏对比帘供核验')
       } else if (action.type === 'crop-strip') {
         const panel = panels.find((p) => p.id === action.panelId)
         const fig = panel?.figureId ? figureMap.get(panel.figureId) : undefined
         if (fig) {
+          pushHistory()
           const px = fig.detectedStripPx ?? detectInstrumentStrip(fig.canvas)
           handlePanelAdjustmentsChange(action.panelId, { cropBottomPx: px })
           setNotice(`已无损裁切底部 ${px}px 仪器黑条`)
         }
+      } else if (action.type === 'highlight-dup') {
+        setHighlightDuplications(true)
+        setSelectedPanelId(action.panelId)
+        setNotice('已在画布用红色虚线框高亮疑似误贴/旋转重复面板，请逐一核对原始数据')
+      } else if (action.type === 'open-hilo') {
+        setVisionMode('hilo')
+        setSplitCurtain(true)
+        setSelectedPanelId(action.panelId)
+        setNotice('已开启 ImageJ HiLo 红蓝过曝核验帘：红色 = 255 饱和截断像素，蓝色 = 0 死黑像素')
+      } else if (action.type === 'split-channels') {
+        handleSplitChannels(action.panelId)
       }
     },
-    [pushHistory, handlePanelAdjustmentsChange, panels, figureMap],
+    [pushHistory, handlePanelAdjustmentsChange, panels, figureMap, handleSplitChannels],
   )
 
-  /* ---------------- 全格式出版级导出 / 工程存取 ---------------- */
+  /* ---------------- 全格式出版级导出（TIFF / PDF / SVG / 审稿 HTML / PNG） ---------------- */
   const handleExport = useCallback(
     async (format: ExportFormat, dpi: number, withProvenance: boolean) => {
       if (panels.every((p) => !p.figureId)) {
@@ -662,7 +1014,14 @@ export default function App() {
         return
       }
       const size = exportPixelSize(computed.canvasW, computed.canvasH, dpi)
-      const fmtLabel = format === 'tiff' ? 'TIFF 6.0' : format === 'pdf' ? '矢量 PDF' : 'PNG'
+      const fmtLabelMap: Record<ExportFormat, string> = {
+        tiff: 'TIFF 6.0',
+        pdf: '矢量 PDF',
+        svg: '可编辑分层 SVG',
+        html: '交互审稿自证包 HTML',
+        png: 'PNG',
+      }
+      const fmtLabel = fmtLabelMap[format]
       setBusy(`正在本地生成 ${dpi} DPI ${fmtLabel}（${size.width} × ${size.height} px）…`)
       try {
         await nextFrame()
@@ -677,8 +1036,39 @@ export default function App() {
           insets,
           annotations,
         }
+        const legend =
+          legendText.trim() ||
+          generateFigureLegend({
+            lang: 'en',
+            sheetTitle: activeSheet.title,
+            panels,
+            figureMap,
+            computed,
+            labelConfig,
+            scaleBarConfig,
+            insets,
+          })
+        const methodsDisclosure = generateMethodsDisclosure({
+          lang: 'en',
+          layout,
+          panels,
+          figureMap,
+          duplications: quality.duplications,
+        })
+
         if (format === 'pdf') {
           await downloadFigurePdf(input, dpi)
+        } else if (format === 'svg') {
+          downloadFigureSvg(input, dpi)
+        } else if (format === 'html') {
+          downloadReviewerHtml({
+            sheetTitle: activeSheet.title,
+            input,
+            dpi,
+            legendText: legend,
+            methodsDisclosure,
+            duplications: quality.duplications,
+          })
         } else {
           const canvas = renderFigureToCanvas(input, dpi)
           if (format === 'tiff') {
@@ -687,19 +1077,10 @@ export default function App() {
             await downloadFigurePng(canvas, dpi, computed.canvasW, computed.canvasH)
           }
         }
+
         if (withProvenance) {
-          const legend =
-            legendText.trim() ||
-            generateFigureLegend({
-              lang: 'en',
-              panels,
-              figureMap,
-              computed,
-              labelConfig,
-              scaleBarConfig,
-              insets,
-            })
           downloadProvenanceJson({
+            sheetTitle: activeSheet.title,
             layout,
             canvasW: computed.canvasW,
             canvasH: computed.canvasH,
@@ -709,6 +1090,8 @@ export default function App() {
             insets,
             annotations,
             legendText: legend,
+            methodsDisclosure,
+            duplications: quality.duplications,
           })
         }
         setNotice(
@@ -720,7 +1103,19 @@ export default function App() {
         setBusy(null)
       }
     },
-    [panels, computed, figureMap, labelConfig, scaleBarConfig, insets, annotations, legendText, layout],
+    [
+      panels,
+      computed,
+      figureMap,
+      labelConfig,
+      scaleBarConfig,
+      insets,
+      annotations,
+      legendText,
+      layout,
+      activeSheet.title,
+      quality.duplications,
+    ],
   )
 
   const handleExportSinglePanel = useCallback(
@@ -742,36 +1137,31 @@ export default function App() {
 
   const handleSaveProject = useCallback(() => {
     downloadProjectFile({
-      layout,
-      panels,
+      sheets,
+      activeSheetId: activeSheet.id,
       figures,
-      labelConfig,
-      scaleBarConfig,
-      insets,
-      annotations,
-      legendText,
     })
-    setNotice('已保存本地工程文件 (.figscale.json)')
-  }, [layout, panels, figures, labelConfig, scaleBarConfig, insets, annotations, legendText])
+    setNotice(`已保存多图本地工程文件（共 ${sheets.length} 张图版 · .figscale.json）`)
+  }, [sheets, activeSheet.id, figures])
 
   const handleLoadProject = useCallback(
     async (file: File) => {
-      setBusy('正在本地恢复工程文件…')
+      setBusy('正在本地恢复多图工程文件…')
       try {
         await nextFrame()
         const loaded = await loadProjectFile(file)
         pushHistory()
         setFigures(loaded.figures)
-        setLayout(loaded.layout)
-        setPanels(loaded.panels)
-        setLabelConfig(loaded.labelConfig)
-        setScaleBarConfig(loaded.scaleBarConfig)
-        setInsets(loaded.insets)
-        setAnnotations(loaded.annotations)
-        setLegendText(loaded.legendText)
+        setSheets(loaded.sheets)
+        const targetSheet =
+          loaded.sheets.find((s) => s.id === loaded.activeSheetId) ?? loaded.sheets[0]
+        setActiveSheetId(targetSheet?.id ?? '')
         setActiveSceneId(null)
-        setSelectedPanelId(loaded.panels[0]?.id ?? null)
-        setNotice(`已恢复工程：${file.name}`)
+        setSelectedPanelId(targetSheet?.panels[0]?.id ?? null)
+        setSelectedInsetId(null)
+        setSelectedAnnotationId(null)
+        setHighlightDuplications(false)
+        setNotice(`已恢复多图工程：${file.name}（${loaded.sheets.length} 张图版）`)
       } catch (err) {
         setNotice(err instanceof Error ? err.message : '读取工程失败')
       } finally {
@@ -859,6 +1249,91 @@ export default function App() {
         />
 
         <main className="flex min-w-0 flex-1 flex-col">
+          {/* 28px 极简多图版工作簿 Tab 条（支持双击重命名 / 新建 / 删除） */}
+          <div className="studio-surface flex h-[28px] shrink-0 items-center justify-between gap-2 border-b px-2">
+            <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+              {sheets.map((s) => {
+                const isActive = s.id === activeSheet.id
+                const isEditing = editingSheetId === s.id
+                return (
+                  <div
+                    key={s.id}
+                    onClick={() => handleSelectSheet(s.id)}
+                    onDoubleClick={() => {
+                      setEditingSheetId(s.id)
+                      setEditingTitle(s.title)
+                    }}
+                    title="单击切换图版，双击重命名"
+                    className={`group flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t-[3px] border-b-2 px-2.5 text-[11px] font-medium transition-colors ${
+                      isActive
+                        ? 'border-[#2563eb] bg-[#e5e6ea]/65 text-[#18191d] dark:bg-[#16171a] dark:text-[#f2f4f8]'
+                        : 'border-transparent text-[#6b707d] hover:text-[#18191d] dark:text-[#969ba8] dark:hover:text-[#eceef2]'
+                    }`}
+                  >
+                    {isEditing ? (
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editingTitle}
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                        onBlur={commitRenameSheet}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitRenameSheet()
+                          if (e.key === 'Escape') setEditingSheetId(null)
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-[88px] rounded-[2px] border border-[#2563eb] bg-white px-1 py-0 text-[11px] text-[#18191d] outline-none dark:bg-[#121418] dark:text-white"
+                      />
+                    ) : (
+                      <span className="max-w-[110px] truncate">{s.title}</span>
+                    )}
+                    {sheets.length > 1 && !isEditing ? (
+                      <button
+                        type="button"
+                        title="关闭此图版"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleRemoveSheet(s.id)
+                        }}
+                        className={`rounded p-0.5 hover:bg-[#dc2626]/15 hover:text-[#dc2626] ${
+                          isActive ? 'opacity-70 hover:opacity-100' : 'opacity-0 group-hover:opacity-70'
+                        }`}
+                      >
+                        <X size={10} />
+                      </button>
+                    ) : null}
+                  </div>
+                )
+              })}
+              <button
+                type="button"
+                onClick={handleAddSheet}
+                className="ml-1 inline-flex h-[20px] shrink-0 items-center gap-0.5 rounded-[3px] px-1.5 text-[10.5px] text-[#6b707d] hover:bg-[#e5e7ec] hover:text-[#18191d] dark:hover:bg-[#2a2e37] dark:hover:text-white"
+                title="新建独立图版（如 Fig 3 / Fig S1）"
+              >
+                <Plus size={11} />
+                新建图版
+              </button>
+            </div>
+
+            {quality.duplications.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setHighlightDuplications((v) => !v)}
+                className={`inline-flex h-[20px] shrink-0 items-center gap-1 rounded-[3px] px-2 text-[10.5px] font-medium transition-colors ${
+                  highlightDuplications
+                    ? 'bg-[#dc2626] text-white'
+                    : 'bg-[#dc2626]/15 text-[#dc2626] hover:bg-[#dc2626]/25 dark:text-[#f87171]'
+                }`}
+              >
+                <AlertTriangle size={11} />
+                {highlightDuplications
+                  ? `已标出 ${quality.duplications.length} 处重复冲突（点此隐藏）`
+                  : `发现 ${quality.duplications.length} 处疑似重复面板`}
+              </button>
+            ) : null}
+          </div>
+
           <CanvasStage
             computed={computed}
             panels={panels}
@@ -877,6 +1352,10 @@ export default function App() {
             visionMode={visionMode}
             splitCurtain={splitCurtain}
             dark={theme === 'dark'}
+            duplications={quality.duplications}
+            highlightDuplications={highlightDuplications}
+            autoSnappedCalib={autoSnappedCalib}
+            onClearAutoSnap={() => setAutoSnappedCalib(null)}
             onSelectPanel={(id) => {
               setSelectedPanelId(id)
               if (id !== null) {
@@ -896,19 +1375,27 @@ export default function App() {
             onViewportChange={handleViewportChange}
             onSwapPanels={handleSwapPanels}
             onInsetChange={(id, patch) =>
-              setInsets((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)))
+              updateActiveSheet((s) => ({
+                ...s,
+                insets: s.insets.map((i) => (i.id === id ? { ...i, ...patch } : i)),
+              }))
             }
             onCreateInsetFromRoi={handleCreateInsetFromRoi}
             onApplyCalibration={handleApplyCalibration}
             onCreateAnnotation={handleCreateAnnotation}
             onAnnotationChange={(id, patch) =>
-              setAnnotations((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)))
+              updateActiveSheet((s) => ({
+                ...s,
+                annotations: s.annotations.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+              }))
             }
             onExitTempTool={() => setTool('select')}
           />
         </main>
 
         <RightPanel
+          sheetTitle={activeSheet.title}
+          dark={theme === 'dark'}
           layout={layout}
           computed={computed}
           panels={panels}
@@ -924,37 +1411,55 @@ export default function App() {
           syncEnabled={syncEnabled}
           quality={quality}
           legendText={legendText}
-          onLegendChange={setLegendText}
+          onLegendChange={(text) => updateActiveSheet((s) => ({ ...s, legendText: text }))}
           onStartCalibrate={() => setTool('calibrate')}
+          onAutoSnapScaleBar={handleAutoSnapScaleBar}
           onStartInset={() => setTool('inset')}
-          onLabelConfigChange={(patch) => setLabelConfig((prev) => ({ ...prev, ...patch }))}
-          onScaleBarConfigChange={(patch) => setScaleBarConfig((prev) => ({ ...prev, ...patch }))}
+          onSplitChannels={handleSplitChannels}
+          onLabelConfigChange={(patch) =>
+            updateActiveSheet((s) => ({ ...s, labelConfig: { ...s.labelConfig, ...patch } }))
+          }
+          onScaleBarConfigChange={(patch) =>
+            updateActiveSheet((s) => ({ ...s, scaleBarConfig: { ...s.scaleBarConfig, ...patch } }))
+          }
           onPanelScaleBarChange={handlePanelScaleBarChange}
           onPanelAdjustmentsChange={handlePanelAdjustmentsChange}
           onPanelChange={handlePanelChange}
           onViewportChange={handleViewportChange}
           onToggleSync={setSyncEnabled}
           onTogglePanelSync={(id) =>
-            setPanels((prev) =>
-              prev.map((p) => (p.id === id ? { ...p, syncSelected: !p.syncSelected } : p)),
-            )
+            updateActiveSheet((s) => ({
+              ...s,
+              panels: s.panels.map((p) =>
+                p.id === id ? { ...p, syncSelected: !p.syncSelected } : p,
+              ),
+            }))
           }
           onClearPanel={handleClearPanel}
           onRemovePanel={handleRemovePanel}
           onInsetChange={(id, patch) =>
-            setInsets((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)))
+            updateActiveSheet((s) => ({
+              ...s,
+              insets: s.insets.map((i) => (i.id === id ? { ...i, ...patch } : i)),
+            }))
           }
           onRemoveInset={(id) => {
             pushHistory()
-            setInsets((prev) => prev.filter((i) => i.id !== id))
+            updateActiveSheet((s) => ({ ...s, insets: s.insets.filter((i) => i.id !== id) }))
             setSelectedInsetId((prev) => (prev === id ? null : prev))
           }}
           onAnnotationChange={(id, patch) =>
-            setAnnotations((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)))
+            updateActiveSheet((s) => ({
+              ...s,
+              annotations: s.annotations.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+            }))
           }
           onRemoveAnnotation={(id) => {
             pushHistory()
-            setAnnotations((prev) => prev.filter((a) => a.id !== id))
+            updateActiveSheet((s) => ({
+              ...s,
+              annotations: s.annotations.filter((a) => a.id !== id),
+            }))
             setSelectedAnnotationId((prev) => (prev === id ? null : prev))
           }}
           onQualityAction={handleQualityAction}
@@ -984,7 +1489,7 @@ export default function App() {
       ) : null}
 
       {notice ? (
-        <div className="studio-elevated pointer-events-none fixed bottom-9 left-1/2 z-50 max-w-[440px] -translate-x-1/2 animate-fade-in rounded-[4px] border px-3 py-1.5 text-[11.5px] text-[#22242a] shadow-popover dark:text-[#eceef2]">
+        <div className="studio-elevated pointer-events-none fixed bottom-9 left-1/2 z-50 max-w-[480px] -translate-x-1/2 animate-fade-in rounded-[4px] border px-3 py-1.5 text-[11.5px] text-[#22242a] shadow-popover dark:text-[#eceef2]">
           {notice}
         </div>
       ) : null}

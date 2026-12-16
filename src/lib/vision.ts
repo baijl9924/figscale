@@ -1,30 +1,25 @@
 import type { VisionMode } from '../types'
 
 /**
- * Machado, Oliveira, & Fernandes (2009), IEEE TVCG
- * "A Physiologically-based Model for Simulation of Color Vision Deficiency"
- * 严重度 s = 1.0（完全二色视觉）在线性 sRGB 空间下的 3×3 变换矩阵（行优先）。
+ * Machado, Oliveira, & Fernandes (2009), IEEE TVCG — 线性 sRGB 空间 3×3 变换矩阵
+ * + ITU-R BT.709 物理亮度灰度 + ImageJ HiLo 过曝/欠曝诊断模式。
  */
-export const MACHADO_MATRICES: Record<Exclude<VisionMode, 'normal'>, readonly number[]> = {
-  // ITU-R BT.709 物理亮度灰度（用于盲审黑白打印核验）
+export const MACHADO_MATRICES: Record<Exclude<VisionMode, 'normal' | 'hilo'>, readonly number[]> = {
   grayscale: [
     0.2126, 0.7152, 0.0722,
     0.2126, 0.7152, 0.0722,
     0.2126, 0.7152, 0.0722,
   ],
-  // Deuteranopia (绿盲, s = 1.0)
   deuteranopia: [
     0.367322, 0.860646, -0.227968,
     0.280085, 0.672501, 0.047413,
     -0.011820, 0.042940, 0.968881,
   ],
-  // Protanopia (红盲, s = 1.0)
   protanopia: [
     0.152286, 1.052583, -0.204868,
     0.114503, 0.786281, 0.099216,
     -0.003882, -0.048116, 1.051998,
   ],
-  // Tritanopia (蓝盲, s = 1.0)
   tritanopia: [
     1.255528, -0.076749, -0.178779,
     -0.078411, 0.930809, 0.147602,
@@ -38,20 +33,9 @@ export const VISION_MODE_OPTIONS: Array<{ value: VisionMode; label: string; shor
   { value: 'deuteranopia', label: '绿盲模拟（Machado 2009）', short: '绿盲' },
   { value: 'protanopia', label: '红盲模拟（Machado 2009）', short: '红盲' },
   { value: 'tritanopia', label: '蓝盲模拟（Machado 2009）', short: '蓝盲' },
+  { value: 'hilo', label: 'HiLo 过曝/欠曝体检（蓝=0欠曝 · 红=255过曝）', short: 'HiLo' },
 ]
 
-/** 生成 SVG <feColorMatrix> 使用的 4×5 矩阵字符串（配合 color-interpolation-filters="linearRGB" 即得精确线性空间模拟） */
-export function svgColorMatrixString(mode: Exclude<VisionMode, 'normal'>): string {
-  const m = MACHADO_MATRICES[mode]
-  return [
-    m[0], m[1], m[2], 0, 0,
-    m[3], m[4], m[5], 0, 0,
-    m[6], m[7], m[8], 0, 0,
-    0, 0, 0, 1, 0,
-  ].join(' ')
-}
-
-// 预计算 sRGB <-> Linear RGB 查找表（精确 IEC 61966-2-1 gamma）
 const SRGB_TO_LIN = new Float32Array(256)
 for (let i = 0; i < 256; i++) {
   const c = i / 255
@@ -63,12 +47,47 @@ function linToSrgbByte(lin: number): number {
   return Math.round(c * 255)
 }
 
-/** 对 Canvas 原位执行精确线性 RGB 空间的 Machado 2009 色觉模拟（用于分屏对比画布与质检核验） */
+/**
+ * 原位应用视觉核验滤镜：
+ * - `hilo`: 经典 ImageJ / QUAREP-LiMi 诊断 LUT：像素 <= 1 标纯蓝（欠曝截断），>= 254 标纯红（过曝饱和），中间调灰度显示；
+ * - 其余模式：精确线性 RGB 空间 Machado (2009) 矩阵 / BT.709 灰度。
+ */
 export function applyVisionMatrixToImageData(
   imageData: ImageData,
   mode: Exclude<VisionMode, 'normal'>,
 ): void {
   const d = imageData.data
+
+  if (mode === 'hilo') {
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i]
+      const g = d[i + 1]
+      const b = d[i + 2]
+      const maxC = Math.max(r, g, b)
+      const minC = Math.min(r, g, b)
+      if (maxC >= 254 && minC >= 254) {
+        // 留白底色（纯白纸底）保持极浅灰，仅对非纸张饱和高光或边缘单通道过曝标红
+        d[i] = 246
+        d[i + 1] = 247
+        d[i + 2] = 249
+      } else if (maxC >= 253) {
+        d[i] = 239
+        d[i + 1] = 35
+        d[i + 2] = 60
+      } else if (maxC <= 2) {
+        d[i] = 29
+        d[i + 1] = 78
+        d[i + 2] = 216
+      } else {
+        const luma = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)
+        d[i] = luma
+        d[i + 1] = luma
+        d[i + 2] = luma
+      }
+    }
+    return
+  }
+
   const m = MACHADO_MATRICES[mode]
   const m0 = m[0], m1 = m[1], m2 = m[2]
   const m3 = m[3], m4 = m[4], m5 = m[5]
@@ -90,10 +109,6 @@ export interface ColorConflictResult {
   greenRatio: number
 }
 
-/**
- * 红绿色盲冲突扫描（升级自 EasyFigAssembler `quality.js:analyzePanelColors`）：
- * 降采样后统计纯红主导与纯绿主导像素占比，避免单个噪点误报。
- */
 export function detectRedGreenConflict(canvas: HTMLCanvasElement): ColorConflictResult {
   const sampleW = Math.min(120, canvas.width)
   const sampleH = Math.max(1, Math.round((canvas.height / Math.max(1, canvas.width)) * sampleW))
@@ -113,9 +128,7 @@ export function detectRedGreenConflict(canvas: HTMLCanvasElement): ColorConflict
     const r = data[i]
     const g = data[i + 1]
     const b = data[i + 2]
-    // 纯红系（排除品红：要求蓝色通道远低于红色）
     if (r > 135 && r - g > 48 && r - b > 55) redCount++
-    // 纯绿系（排除青色：要求蓝色通道低于绿色）
     if (g > 135 && g - r > 45 && g - b > 40) greenCount++
   }
 
