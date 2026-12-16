@@ -27,13 +27,18 @@ export const MACHADO_MATRICES: Record<Exclude<VisionMode, 'normal' | 'hilo'>, re
   ],
 }
 
-export const VISION_MODE_OPTIONS: Array<{ value: VisionMode; label: string; short: string }> = [
-  { value: 'normal', label: '正常彩色视图', short: '原图' },
-  { value: 'grayscale', label: '盲审黑白打印（BT.709）', short: '灰度' },
-  { value: 'deuteranopia', label: '绿盲模拟（Machado 2009）', short: '绿盲' },
-  { value: 'protanopia', label: '红盲模拟（Machado 2009）', short: '红盲' },
-  { value: 'tritanopia', label: '蓝盲模拟（Machado 2009）', short: '蓝盲' },
-  { value: 'hilo', label: 'HiLo 过曝/欠曝体检（蓝=0欠曝 · 红=255过曝）', short: 'HiLo' },
+export const VISION_MODE_OPTIONS: Array<{
+  value: VisionMode
+  label: string
+  short: string
+  hint: string
+}> = [
+  { value: 'normal', label: '正常彩色视图', short: '原图', hint: '标准 sRGB 真实预览' },
+  { value: 'grayscale', label: '盲审黑白打印', short: '灰度', hint: 'ITU-R BT.709 亮度灰度印刷核验' },
+  { value: 'deuteranopia', label: '绿盲模拟 (Deuteranopia)', short: '绿盲', hint: 'Machado 2009 线性色觉障碍模拟' },
+  { value: 'protanopia', label: '红盲模拟 (Protanopia)', short: '红盲', hint: 'Machado 2009 红锥缺失视觉模拟' },
+  { value: 'tritanopia', label: '蓝盲模拟 (Tritanopia)', short: '蓝盲', hint: 'Machado 2009 蓝黄视觉障碍模拟' },
+  { value: 'hilo', label: 'HiLo 过曝/欠曝体检', short: 'HiLo', hint: '蓝 = 0 死黑截断 · 红 = 255 饱和截断' },
 ]
 
 const SRGB_TO_LIN = new Float32Array(256)

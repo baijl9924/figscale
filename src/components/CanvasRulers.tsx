@@ -51,12 +51,12 @@ export function CanvasRulers({
     const { major, minorDiv } = chooseMajorStepMM(pxPerMM)
     const minor = major / minorDiv
 
-    const bg = dark ? '#1b1d22' : '#f2f3f6'
-    const paperBand = dark ? 'rgba(37,99,235,0.14)' : 'rgba(37,99,235,0.08)'
-    const border = dark ? '#2e313a' : '#cfd2d9'
-    const tick = dark ? '#636877' : '#9499a6'
-    const tickMajor = dark ? '#9ca2b0' : '#525763'
-    const text = dark ? '#9ca2b0' : '#525763'
+    const bg = dark ? '#111317' : '#f6f7f9'
+    const paperBand = dark ? 'rgba(59,130,246,0.12)' : 'rgba(29,95,224,0.07)'
+    const border = dark ? 'rgba(255,255,255,0.07)' : '#e4e6ec'
+    const tick = dark ? '#464d5c' : '#b2b7c4'
+    const tickMajor = dark ? '#7e8699' : '#646975'
+    const text = dark ? '#7e8699' : '#646975'
 
     // 纸张左上角在 viewport（扣除刻度尺后）内的屏幕像素位置
     const originX = viewportW / 2 + panX - (paperW * zoom) / 2
@@ -188,19 +188,19 @@ export function CanvasRulers({
     <>
       {/* 左上角毫米单位块 */}
       <div
-        className="pointer-events-none absolute left-0 top-0 z-30 flex items-center justify-center border-b border-r border-[#cfd2d9] bg-[#f2f3f6] text-[9px] font-medium text-[#6b707d] dark:border-[#2e313a] dark:bg-[#1b1d22] dark:text-[#8b909e]"
+        className="pointer-events-none absolute left-0 top-0 z-20 flex items-center justify-center border-b border-r border-[#e4e6ec] bg-[#f6f7f9] text-[9px] font-medium text-[#707584] dark:border-white/[0.07] dark:bg-[#111317] dark:text-[#7e8699]"
         style={{ width: RULER_SIZE, height: RULER_SIZE }}
       >
         mm
       </div>
       <canvas
         ref={topRef}
-        className="pointer-events-none absolute top-0 z-30"
+        className="pointer-events-none absolute top-0 z-20"
         style={{ left: RULER_SIZE, width: Math.max(0, viewportW), height: RULER_SIZE }}
       />
       <canvas
         ref={leftRef}
-        className="pointer-events-none absolute left-0 z-30"
+        className="pointer-events-none absolute left-0 z-20"
         style={{ top: RULER_SIZE, width: RULER_SIZE, height: Math.max(0, viewportH) }}
       />
     </>

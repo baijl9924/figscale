@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Plus, Trash2, Upload, Wand2 } from 'lucide-react'
+import { Plus, ShieldAlert, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react'
 import {
   ASPECT_PRESETS,
   CUSTOM_JOURNAL_ID,
@@ -29,6 +29,13 @@ interface LeftPanelProps {
   onAddPanel: () => void
   onLayoutChange: (patch: Partial<LayoutState>) => void
   onGridChange: (patch: Partial<LayoutState['grid']>) => void
+}
+
+const COMPACT_SCENE_LABELS: Record<DemoSceneId, { short: string; tag: string }> = {
+  'nature-hero': { short: 'Nature 1+2', tag: '跨行焦点' },
+  'split-channel': { short: 'PLOS 拆通道', tag: '单通道灰度' },
+  'cell-blot-span': { short: 'Cell 通栏', tag: 'Blot+显微' },
+  'integrity-audit': { short: '诚信排雷', tag: '查重+过曝' },
 }
 
 /** 渲染跨越行列的极简版式 SVG 示意图 */
@@ -69,9 +76,9 @@ function TemplateThumb({ template }: { template: SpanningLayoutTemplate }) {
     }
   }
 
-  const W = 44
-  const H = 28
-  const gap = 2
+  const W = 48
+  const H = 30
+  const gap = 2.5
   const cw = (W - gap * (cols - 1)) / cols
   const ch = (H - gap * (maxR - 1)) / maxR
 
@@ -84,13 +91,13 @@ function TemplateThumb({ template }: { template: SpanningLayoutTemplate }) {
           y={b.r * (ch + gap)}
           width={b.cs * cw + (b.cs - 1) * gap}
           height={b.rs * ch + (b.rs - 1) * gap}
-          rx={1.5}
+          rx={2}
           className={
             b.cs > 1 || b.rs > 1
-              ? 'fill-[#2563eb]/25 stroke-[#2563eb]'
+              ? 'fill-[#3b82f6]/25 stroke-[#3b82f6]'
               : 'fill-current opacity-20 stroke-current'
           }
-          strokeWidth={0.9}
+          strokeWidth={1}
         />
       ))}
     </svg>
@@ -121,37 +128,34 @@ export function LeftPanel({
   const journal = findJournal(layout.journalId)
 
   return (
-    <aside className="studio-surface flex w-[236px] shrink-0 flex-col border-r">
-      {/* 双标签页切换 */}
-      <div className="flex border-b border-[#d4d6dc] px-2 pt-2 dark:border-[#2e313a]">
-        <button
-          type="button"
-          onClick={() => setTab('assets')}
-          className={`flex-1 border-b-2 pb-1.5 text-[11.5px] font-medium transition-colors ${
-            tab === 'assets'
-              ? 'border-[#2563eb] text-[#18191d] dark:text-[#f2f4f8]'
-              : 'border-transparent text-[#6b707d] hover:text-[#18191d] dark:hover:text-[#eceef2]'
-          }`}
-        >
-          素材图库 ({figures.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('layout')}
-          className={`flex-1 border-b-2 pb-1.5 text-[11.5px] font-medium transition-colors ${
-            tab === 'layout'
-              ? 'border-[#2563eb] text-[#18191d] dark:text-[#f2f4f8]'
-              : 'border-transparent text-[#6b707d] hover:text-[#18191d] dark:hover:text-[#eceef2]'
-          }`}
-        >
-          版式网格
-        </button>
+    <aside className="studio-surface flex w-[256px] shrink-0 flex-col border-r">
+      {/* 精致分段胶囊切换 */}
+      <div className="border-b border-[#eceef2] p-2.5 dark:border-white/[0.06]">
+        <div className="fs-seg w-full">
+          <button
+            type="button"
+            data-active={tab === 'assets'}
+            onClick={() => setTab('assets')}
+            className="fs-seg-item flex-1"
+          >
+            素材图库 ({figures.length})
+          </button>
+          <button
+            type="button"
+            data-active={tab === 'layout'}
+            onClick={() => setTab('layout')}
+            className="fs-seg-item flex-1"
+          >
+            版式网格
+          </button>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === 'assets' ? (
           <>
-            <SectionBlock title="导入本地实验图">
+            {/* 紧凑单行本地上传区 */}
+            <div className="border-b border-[#eceef2] px-3.5 py-3 dark:border-white/[0.06]">
               <div
                 onDragOver={(e) => {
                   e.preventDefault()
@@ -165,18 +169,22 @@ export function LeftPanel({
                   if (files.length) onImportFiles(files)
                 }}
                 onClick={() => inputRef.current?.click()}
-                className={`cursor-pointer rounded-[4px] border border-dashed px-2.5 py-3 text-center transition-colors ${
+                className={`flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-dashed px-3 py-2.5 transition-colors ${
                   dragOver
-                    ? 'border-[#2563eb] bg-[#2563eb]/10'
-                    : 'border-[#c3c7d1] bg-white hover:border-[#2563eb] dark:border-[#393d4a] dark:bg-[#17191e]'
+                    ? 'border-[#3b82f6] bg-[#3b82f6]/10'
+                    : 'border-[#cfd3dd] bg-[#f1f2f5]/75 hover:border-[#8c94a6] hover:bg-[#eceef2] dark:border-white/[0.12] dark:bg-[#1a1d24] dark:hover:border-white/[0.24] dark:hover:bg-[#20242e]'
                 }`}
               >
-                <Upload size={14} className="mx-auto mb-1 text-[#6b707d]" />
-                <div className="text-[11.5px] font-medium text-[#22242a] dark:text-[#e2e5ec]">
-                  拖入或选择图片
+                <div className="grid h-7 w-7 shrink-0 place-items-center rounded-[6px] bg-white text-[#525763] shadow-sm dark:bg-white/[0.07] dark:text-[#c7cdd9]">
+                  <Upload size={13} />
                 </div>
-                <div className="mt-0.5 text-[10px] text-[#787d8a]">
-                  TIF(含电镜标尺) · PNG · JPG · SVG
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-semibold text-[#181a22] dark:text-[#eef0f4]">
+                    导入本地实验图
+                  </div>
+                  <div className="truncate text-[10px] text-[#7c8290] dark:text-[#7c8496]">
+                    TIF(含标尺) · PNG · JPG · SVG
+                  </div>
                 </div>
               </div>
               <input
@@ -191,53 +199,79 @@ export function LeftPanel({
                   e.target.value = ''
                 }}
               />
-            </SectionBlock>
+            </div>
 
+            {/* 紧凑 2×2 科研演示场景速切（释放 60% 侧栏空间给素材图库） */}
             <SectionBlock
-              title="内置科研场景"
+              title="示例科研场景"
               action={
                 <button
                   type="button"
                   onClick={onClearAll}
-                  className="text-[10.5px] text-[#6b707d] hover:text-[#dc2626]"
+                  className="text-[10.5px] font-medium text-[#7c8290] transition-colors hover:text-[#dc2626] dark:hover:text-[#f87171]"
                   title="清空画布与图库"
                 >
                   清空
                 </button>
               }
             >
-              <div className="space-y-1">
+              <div className="grid grid-cols-2 gap-1.5">
                 {DEMO_SCENES.map((scene) => {
                   const active = activeSceneId === scene.id
+                  const meta = COMPACT_SCENE_LABELS[scene.id]
+                  const isAudit = scene.id === 'integrity-audit'
                   return (
                     <button
                       key={scene.id}
                       type="button"
                       disabled={busy}
+                      title={`${scene.title}：${scene.desc}`}
                       onClick={() => onLoadScene(scene.id)}
-                      className={`w-full rounded-[4px] border px-2 py-1.5 text-left transition-colors ${
+                      className={`group flex flex-col items-start rounded-[7px] px-2.5 py-2 text-left transition-colors ${
                         active
-                          ? 'border-[#2563eb] bg-[#2563eb]/10 text-[#18191d] dark:text-white'
-                          : 'border-[#d8dae0] bg-white hover:border-[#adb2bf] dark:border-[#30343e] dark:bg-[#23262d]'
+                          ? 'bg-[#14161c] text-white shadow-sm dark:bg-[#272c38] dark:text-white dark:ring-1 dark:ring-inset dark:ring-[#3b82f6]/60'
+                          : 'bg-[#f1f2f5] text-[#22252e] hover:bg-[#e6e8ef] dark:bg-[#1a1d24] dark:text-[#d8dde8] dark:ring-1 dark:ring-inset dark:ring-white/[0.05] dark:hover:bg-[#222631]'
                       }`}
                     >
-                      <div className="text-[11.5px] font-medium">{scene.title}</div>
-                      <div className="mt-0.5 text-[10px] text-[#6b707d] dark:text-[#969ba8]">
-                        {scene.desc}
+                      <div className="flex w-full items-center justify-between gap-1">
+                        <span className="truncate text-[11px] font-semibold">{meta.short}</span>
+                        {isAudit ? (
+                          <ShieldAlert
+                            size={11}
+                            className={
+                              active ? 'shrink-0 text-[#fca5a5]' : 'shrink-0 text-[#dc2626] dark:text-[#f87171]'
+                            }
+                          />
+                        ) : (
+                          <Sparkles
+                            size={10}
+                            className={
+                              active ? 'shrink-0 text-[#93c5fd]' : 'shrink-0 opacity-35 group-hover:opacity-70'
+                            }
+                          />
+                        )}
                       </div>
+                      <span
+                        className={`mt-0.5 truncate text-[10px] ${
+                          active ? 'text-white/70' : 'text-[#7c8290] dark:text-[#7d8597]'
+                        }`}
+                      >
+                        {meta.tag}
+                      </span>
                     </button>
                   )
                 })}
               </div>
             </SectionBlock>
 
+            {/* 宽敞高质感素材卡片网格（像素尺寸与标尺状态绝不换行撞车） */}
             <SectionBlock title="已载入素材">
               {figures.length === 0 ? (
-                <div className="py-5 text-center text-[11px] text-[#787d8a]">
-                  拖入本地图片或选择上方科研场景
+                <div className="rounded-[8px] bg-[#f1f2f5]/70 py-6 text-center text-[11px] text-[#7c8290] dark:bg-[#1a1d24]/60">
+                  拖入本地图片或点选上方科研场景
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-2">
                   {figures.map((fig) => {
                     const armed = armedFigureId === fig.id
                     return (
@@ -252,35 +286,36 @@ export function LeftPanel({
                         title={`${fig.name} (${fig.width}×${fig.height}px)${
                           fig.calibrationSource ? `\n${fig.calibrationSource}` : '\n未校准物理标尺'
                         }`}
-                        className={`group relative cursor-pointer overflow-hidden rounded-[4px] border bg-white transition-colors dark:bg-[#17191e] ${
+                        className={`group relative cursor-pointer overflow-hidden rounded-[8px] bg-[#f1f2f5] transition-colors dark:bg-[#1a1d24] ${
                           armed
-                            ? 'border-[#2563eb] ring-1 ring-[#2563eb]'
-                            : 'border-[#d4d6dc] hover:border-[#8f95a3] dark:border-[#323640]'
+                            ? 'ring-2 ring-[#2563eb] dark:ring-[#3b82f6]'
+                            : 'ring-1 ring-inset ring-black/[0.05] hover:ring-black/[0.16] dark:ring-white/[0.06] dark:hover:ring-white/[0.18]'
                         }`}
                       >
-                        <div className="checkerboard aspect-[4/3] w-full">
+                        <div className="checkerboard relative aspect-[4/3] w-full overflow-hidden">
                           <img
                             src={fig.previewUrl}
                             alt={fig.name}
                             className="h-full w-full object-contain"
                             draggable={false}
                           />
+                          {fig.umPerPx ? (
+                            <span className="absolute bottom-1 right-1 rounded-[4px] bg-[#0e1015]/80 px-1.5 py-[1px] text-[9.5px] font-medium tabular-nums text-[#4ade80]">
+                              {formatPhysicalLength(fig.umPerPx * 100)}
+                            </span>
+                          ) : null}
                         </div>
-                        <div className="border-t border-[#e5e7ec] px-1.5 py-1 dark:border-[#2a2d36]">
-                          <div className="truncate text-[10.5px] font-medium text-[#22242a] dark:text-[#e2e5ec]">
+                        <div className="px-2 py-1.5">
+                          <div className="truncate text-[11px] font-medium text-[#181a22] dark:text-[#e6e9f0]">
                             {fig.name}
                           </div>
-                          <div className="mt-0.5 flex items-center justify-between text-[9.5px] tabular-nums text-[#787d8a]">
-                            <span>
+                          <div className="mt-0.5 flex items-center justify-between gap-1 text-[9.5px] tabular-nums text-[#7c8290] dark:text-[#7e8698]">
+                            <span className="whitespace-nowrap">
                               {fig.width}×{fig.height}
                             </span>
-                            <span
-                              className={
-                                fig.umPerPx ? 'text-[#15803d] dark:text-[#4ade80]' : 'text-[#8c919e]'
-                              }
-                            >
-                              {fig.umPerPx ? formatPhysicalLength(fig.umPerPx * 100) : '未校准'}
-                            </span>
+                            {!fig.umPerPx ? (
+                              <span className="whitespace-nowrap text-[#9aa0ad]">未校准</span>
+                            ) : null}
                           </div>
                         </div>
                         <button
@@ -290,7 +325,7 @@ export function LeftPanel({
                             e.stopPropagation()
                             onRemoveFigure(fig.id)
                           }}
-                          className="absolute right-1 top-1 hidden rounded-[3px] bg-[#18191d]/75 p-0.5 text-white hover:bg-[#dc2626] group-hover:block"
+                          className="absolute right-1 top-1 hidden rounded-[4px] bg-[#0e1015]/80 p-1 text-white transition-colors hover:bg-[#dc2626] group-hover:block"
                         >
                           <Trash2 size={10} />
                         </button>
@@ -306,7 +341,7 @@ export function LeftPanel({
             <SectionBlock title="智能寻优">
               <button
                 type="button"
-                className="fs-btn fs-btn-primary h-[30px] w-full"
+                className="fs-btn fs-btn-primary h-[32px] w-full rounded-[7px]"
                 onClick={onSmartLayout}
               >
                 <Wand2 size={13} />
@@ -315,13 +350,13 @@ export function LeftPanel({
             </SectionBlock>
 
             <SectionBlock title="跨栏与网格模板">
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 {LAYOUT_TEMPLATES.map((tpl) => (
                   <button
                     key={tpl.id}
                     type="button"
                     onClick={() => onApplyTemplate(tpl)}
-                    className="flex flex-col items-center gap-1 rounded-[4px] border border-[#d4d6dc] bg-white px-1.5 py-2 text-[#4b4f5a] transition-colors hover:border-[#2563eb] hover:text-[#18191d] dark:border-[#323640] dark:bg-[#23262d] dark:text-[#a2a7b4] dark:hover:border-[#3b82f6] dark:hover:text-white"
+                    className="flex flex-col items-center gap-1.5 rounded-[8px] bg-[#f1f2f5] px-2 py-2.5 text-[#525763] transition-colors hover:bg-[#e5e7ee] hover:text-[#14161c] dark:bg-[#1a1d24] dark:text-[#969dad] dark:ring-1 dark:ring-inset dark:ring-white/[0.05] dark:hover:bg-[#222631] dark:hover:text-white"
                   >
                     <TemplateThumb template={tpl} />
                     <span className="text-[11px] font-medium">{tpl.label}</span>
@@ -333,13 +368,17 @@ export function LeftPanel({
             <SectionBlock
               title="物理尺寸与网格"
               action={
-                <button type="button" className="fs-btn h-[22px] px-1.5 text-[10.5px]" onClick={onAddPanel}>
+                <button
+                  type="button"
+                  className="fs-btn h-[24px] px-2 text-[10.5px]"
+                  onClick={onAddPanel}
+                >
                   <Plus size={11} />
                   槽位 ({panelCount})
                 </button>
               }
             >
-              <Field label="印刷宽">
+              <Field label="印刷宽度">
                 <NumberInput
                   value={Math.round(layout.widthMM * 10) / 10}
                   min={30}

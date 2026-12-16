@@ -6,6 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="图尺 FigScale — 纯前端、零上传的科研论文多图组图与物理标尺工作台" />
     <title>图尺 FigScale · 科研组图与物理标尺工作台</title>
+    <script>
+      if (localStorage.getItem('figscale.theme.v3') !== 'light') {
+        document.documentElement.classList.add('dark');
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

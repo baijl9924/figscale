@@ -328,9 +328,7 @@ function PanelView({
             event.dataTransfer.setData(PANEL_MIME, panel.id)
             event.dataTransfer.effectAllowed = 'move'
           }}
-          className={`absolute left-1/2 top-1 z-30 grid h-4 w-5 -translate-x-1/2 cursor-grab place-items-center rounded-[3px] bg-black/55 text-white transition-opacity hover:bg-[#2563eb] ${
-            selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-          }`}
+          className="absolute left-1/2 top-1.5 z-30 grid h-4 w-6 -translate-x-1/2 cursor-grab place-items-center rounded-[4px] bg-black/50 text-white/90 opacity-0 transition-opacity hover:bg-[#2563eb] group-hover:opacity-95"
         >
           <GripVertical size={10} />
         </div>
@@ -1267,10 +1265,10 @@ export function CanvasStage({
           dark={dark}
         />
 
-        {/* 光学暗房画布视口 */}
+        {/* 精密光学微点阵画布视口 */}
         <div
           ref={viewportRef}
-          className={`absolute bottom-0 right-0 overflow-hidden bg-[#e3e5e9] select-none dark:bg-[#141518] ${stageCursor}`}
+          className={`canvas-drafting-desk absolute bottom-0 right-0 overflow-hidden select-none ${stageCursor}`}
           style={{ left: RULER_SIZE, top: RULER_SIZE }}
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
@@ -1281,7 +1279,7 @@ export function CanvasStage({
           {/* 物理印刷纸幅 */}
           <div
             ref={paperElRef}
-            className="absolute left-1/2 top-1/2 bg-white shadow-paper ring-1 ring-black/15"
+            className="absolute left-1/2 top-1/2 bg-white shadow-paper"
             style={{
               width: paperW,
               height: paperH,
@@ -1291,6 +1289,21 @@ export function CanvasStage({
               transformOrigin: '50% 50%',
             }}
           >
+            {/* 纸幅外物理规格浮标（不进入任何导出，类似 Figma Artboard 标题） */}
+            <div
+              className="pointer-events-none absolute left-0 flex items-center gap-2 whitespace-nowrap text-[#646975] dark:text-[#7e8699]"
+              style={{
+                top: -22 / Math.max(0.35, view.zoom),
+                fontSize: `${10.5 / Math.max(0.35, view.zoom)}px`,
+                lineHeight: 1.2,
+              }}
+            >
+              <span className="font-medium tabular-nums">
+                {round1(computed.canvasW)} × {round1(computed.canvasH)} mm
+              </span>
+              <span className="opacity-50">·</span>
+              <span className="opacity-80">印刷实幅画板</span>
+            </div>
             {panels.map((panel, index) => {
               const rect = computed.rects[index]
               if (!rect) return null
@@ -1754,23 +1767,27 @@ export function CanvasStage({
         </div>
       </div>
 
-      {/* 极细底部状态栏（26px）：离线状态 | 缩放控制 | 实时物理毫米坐标 */}
-      <footer className="studio-surface flex h-[26px] shrink-0 items-center justify-between border-t px-3 text-[11px] text-[#5c606c] dark:text-[#969ba8]">
+      {/* 极细底部状态栏（28px）：离线状态 | 缩放胶囊 | 实时物理毫米坐标 */}
+      <footer className="studio-surface flex h-[28px] shrink-0 items-center justify-between border-t px-3.5 text-[11px] text-[#646975] dark:text-[#8c93a3]">
         <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1 text-[#15803d] dark:text-[#4ade80]">
+          <span className="inline-flex items-center gap-1.5 font-medium text-[#15803d] dark:text-[#4ade80]">
             <ShieldCheck size={12} />
-            100% 本地计算 · 0 上传
+            本地离线 · 0 上传
           </span>
-          <span className="tabular-nums">
+          <span className="tabular-nums text-[#7c8290]">
             {round1(computed.canvasW)} × {round1(computed.canvasH)} mm
           </span>
-          {syncEnabled ? <span className="text-[#2563eb]">同步裁剪组已启用</span> : null}
+          {syncEnabled ? (
+            <span className="rounded-[4px] bg-[#1d5fe0]/10 px-1.5 py-[1px] text-[10px] font-medium text-[#1d5fe0] dark:bg-[#3b82f6]/15 dark:text-[#93c5fd]">
+              同步 ROI 已开启
+            </span>
+          ) : null}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5 rounded-[6px] bg-[#f1f2f5] px-1 py-0.5 dark:bg-[#1a1d24]">
           <button
             type="button"
-            className="rounded-[3px] px-1.5 py-0.5 hover:bg-[#e5e7ec] dark:hover:bg-[#2a2e37]"
+            className="rounded-[4px] px-1.5 py-0.5 transition-colors hover:bg-white dark:hover:bg-white/[0.08]"
             onClick={fitToView}
             title="适应窗口"
           >
@@ -1778,23 +1795,25 @@ export function CanvasStage({
           </button>
           <button
             type="button"
-            className="rounded-[3px] px-1.5 py-0.5 hover:bg-[#e5e7ec] dark:hover:bg-[#2a2e37]"
+            className="rounded-[4px] px-1.5 py-0.5 text-[10.5px] font-medium transition-colors hover:bg-white dark:hover:bg-white/[0.08]"
             onClick={() => commitView({ zoom: 1, x: 0, y: 0 })}
           >
             100%
           </button>
           <button
             type="button"
-            className="rounded-[3px] px-1 py-0.5 hover:bg-[#e5e7ec] dark:hover:bg-[#2a2e37]"
+            className="rounded-[4px] px-1 py-0.5 transition-colors hover:bg-white dark:hover:bg-white/[0.08]"
             onClick={() => zoomBy(1 / 1.25)}
             aria-label="缩小"
           >
             <Minus size={11} />
           </button>
-          <span className="w-[42px] text-center tabular-nums">{Math.round(view.zoom * 100)}%</span>
+          <span className="w-[40px] text-center text-[10.5px] font-semibold tabular-nums text-[#14161c] dark:text-[#eef0f4]">
+            {Math.round(view.zoom * 100)}%
+          </span>
           <button
             type="button"
-            className="rounded-[3px] px-1 py-0.5 hover:bg-[#e5e7ec] dark:hover:bg-[#2a2e37]"
+            className="rounded-[4px] px-1 py-0.5 transition-colors hover:bg-white dark:hover:bg-white/[0.08]"
             onClick={() => zoomBy(1.25)}
             aria-label="放大"
           >
@@ -1802,7 +1821,7 @@ export function CanvasStage({
           </button>
         </div>
 
-        <div className="w-[152px] text-right text-[10.5px] tabular-nums">
+        <div className="w-[152px] text-right text-[10.5px] font-medium tabular-nums text-[#7c8290]">
           {cursorMM
             ? `X ${round1(cursorMM.x).toFixed(1)} · Y ${round1(cursorMM.y).toFixed(1)} mm`
             : '—'}

@@ -1200,7 +1200,7 @@ export default function App() {
   }, [handleImportFiles])
 
   return (
-    <div className="flex h-full flex-col bg-[#e5e6ea] dark:bg-[#16171a]">
+    <div className="flex h-full flex-col bg-[#e8eaef] dark:bg-[#0c0d10]">
       <TopBar
         theme={theme}
         onToggleTheme={toggleTheme}
@@ -1249,9 +1249,9 @@ export default function App() {
         />
 
         <main className="flex min-w-0 flex-1 flex-col">
-          {/* 28px 极简多图版工作簿 Tab 条（支持双击重命名 / 新建 / 删除） */}
-          <div className="studio-surface flex h-[28px] shrink-0 items-center justify-between gap-2 border-b px-2">
-            <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+          {/* 32px 精工多图版工作簿 Tab 条（支持双击重命名 / 新建 / 删除） */}
+          <div className="studio-surface flex h-[32px] shrink-0 items-center justify-between gap-2 border-b px-2.5">
+            <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
               {sheets.map((s) => {
                 const isActive = s.id === activeSheet.id
                 const isEditing = editingSheetId === s.id
@@ -1264,10 +1264,10 @@ export default function App() {
                       setEditingTitle(s.title)
                     }}
                     title="单击切换图版，双击重命名"
-                    className={`group flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t-[3px] border-b-2 px-2.5 text-[11px] font-medium transition-colors ${
+                    className={`group flex h-[24px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 text-[11px] font-medium transition-colors ${
                       isActive
-                        ? 'border-[#2563eb] bg-[#e5e6ea]/65 text-[#18191d] dark:bg-[#16171a] dark:text-[#f2f4f8]'
-                        : 'border-transparent text-[#6b707d] hover:text-[#18191d] dark:text-[#969ba8] dark:hover:text-[#eceef2]'
+                        ? 'bg-[#e8eaef] text-[#14161c] dark:bg-[#222631] dark:text-[#f2f4f8] dark:ring-1 dark:ring-inset dark:ring-white/[0.08]'
+                        : 'text-[#707584] hover:bg-[#f1f2f5] hover:text-[#14161c] dark:text-[#848b9c] dark:hover:bg-white/[0.05] dark:hover:text-[#e6e9f0]'
                     }`}
                   >
                     {isEditing ? (
@@ -1282,10 +1282,10 @@ export default function App() {
                           if (e.key === 'Escape') setEditingSheetId(null)
                         }}
                         onClick={(e) => e.stopPropagation()}
-                        className="w-[88px] rounded-[2px] border border-[#2563eb] bg-white px-1 py-0 text-[11px] text-[#18191d] outline-none dark:bg-[#121418] dark:text-white"
+                        className="w-[88px] rounded-[4px] border border-[#3b82f6] bg-white px-1.5 py-0 text-[11px] text-[#14161c] outline-none dark:bg-[#111318] dark:text-white"
                       />
                     ) : (
-                      <span className="max-w-[110px] truncate">{s.title}</span>
+                      <span className="max-w-[116px] truncate">{s.title}</span>
                     )}
                     {sheets.length > 1 && !isEditing ? (
                       <button
@@ -1295,8 +1295,8 @@ export default function App() {
                           e.stopPropagation()
                           handleRemoveSheet(s.id)
                         }}
-                        className={`rounded p-0.5 hover:bg-[#dc2626]/15 hover:text-[#dc2626] ${
-                          isActive ? 'opacity-70 hover:opacity-100' : 'opacity-0 group-hover:opacity-70'
+                        className={`rounded-[3px] p-0.5 transition-colors hover:bg-[#dc2626]/15 hover:text-[#dc2626] ${
+                          isActive ? 'opacity-60 hover:opacity-100' : 'opacity-0 group-hover:opacity-65'
                         }`}
                       >
                         <X size={10} />
@@ -1308,7 +1308,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleAddSheet}
-                className="ml-1 inline-flex h-[20px] shrink-0 items-center gap-0.5 rounded-[3px] px-1.5 text-[10.5px] text-[#6b707d] hover:bg-[#e5e7ec] hover:text-[#18191d] dark:hover:bg-[#2a2e37] dark:hover:text-white"
+                className="ml-0.5 inline-flex h-[24px] shrink-0 items-center gap-1 rounded-[6px] px-2 text-[10.5px] font-medium text-[#707584] transition-colors hover:bg-[#f1f2f5] hover:text-[#14161c] dark:text-[#848b9c] dark:hover:bg-white/[0.06] dark:hover:text-white"
                 title="新建独立图版（如 Fig 3 / Fig S1）"
               >
                 <Plus size={11} />
@@ -1320,16 +1320,16 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setHighlightDuplications((v) => !v)}
-                className={`inline-flex h-[20px] shrink-0 items-center gap-1 rounded-[3px] px-2 text-[10.5px] font-medium transition-colors ${
+                className={`inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[6px] px-2.5 text-[10.5px] font-semibold transition-colors ${
                   highlightDuplications
                     ? 'bg-[#dc2626] text-white'
-                    : 'bg-[#dc2626]/15 text-[#dc2626] hover:bg-[#dc2626]/25 dark:text-[#f87171]'
+                    : 'bg-[#dc2626]/15 text-[#dc2626] hover:bg-[#dc2626]/25 dark:bg-[#ef4444]/15 dark:text-[#fca5a5]'
                 }`}
               >
                 <AlertTriangle size={11} />
                 {highlightDuplications
-                  ? `已标出 ${quality.duplications.length} 处重复冲突（点此隐藏）`
-                  : `发现 ${quality.duplications.length} 处疑似重复面板`}
+                  ? `已标出 ${quality.duplications.length} 处重复冲突（点击隐藏）`
+                  : `发现 ${quality.duplications.length} 处疑似重复`}
               </button>
             ) : null}
           </div>
@@ -1489,7 +1489,7 @@ export default function App() {
       ) : null}
 
       {notice ? (
-        <div className="studio-elevated pointer-events-none fixed bottom-9 left-1/2 z-50 max-w-[480px] -translate-x-1/2 animate-fade-in rounded-[4px] border px-3 py-1.5 text-[11.5px] text-[#22242a] shadow-popover dark:text-[#eceef2]">
+        <div className="studio-elevated pointer-events-none fixed bottom-10 left-1/2 z-50 max-w-[480px] -translate-x-1/2 animate-fade-in rounded-[8px] border px-3.5 py-2 text-[11.5px] font-medium text-[#181a22] shadow-popover dark:text-[#eef0f4]">
           {notice}
         </div>
       ) : null}

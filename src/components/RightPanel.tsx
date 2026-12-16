@@ -54,7 +54,7 @@ import {
   defaultViewport,
 } from '../types'
 import { HistogramControl } from './HistogramControl'
-import { Field, NumberInput, Readout, SectionBlock, Segmented, Select, Stepper } from './ui'
+import { Field, MetricTile, NumberInput, Readout, SectionBlock, Segmented, Select, Stepper } from './ui'
 
 interface RightPanelProps {
   sheetTitle: string
@@ -98,13 +98,21 @@ interface RightPanelProps {
 
 function severityIcon(severity: CheckSeverity) {
   if (severity === 'ok')
-    return <CheckCircle2 size={13} className="shrink-0 text-[#15803d] dark:text-[#4ade80]" />
+    return <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-[#15803d] dark:text-[#4ade80]" />
   if (severity === 'warn')
-    return <AlertTriangle size={13} className="shrink-0 text-[#b45309] dark:text-[#fbbf24]" />
-  return <XCircle size={13} className="shrink-0 text-[#dc2626] dark:text-[#f87171]" />
+    return <AlertTriangle size={13} className="mt-0.5 shrink-0 text-[#b45309] dark:text-[#fbbf24]" />
+  return <XCircle size={13} className="mt-0.5 shrink-0 text-[#dc2626] dark:text-[#f87171]" />
 }
 
-const SWATCHES = ['#111111', '#ffffff', '#f59e0b', '#e11d48', '#2563eb', '#06b6d4']
+const SHORT_LUT_NAME: Record<ScientificLutId, string> = {
+  none: '原色',
+  'magenta-cyan': '品红青',
+  grays: '灰度',
+  batlow: 'Batlow',
+  viridis: 'Viridis',
+  cividis: 'Cividis',
+  inferno: 'Inferno',
+}
 
 export function RightPanel({
   sheetTitle,
@@ -145,20 +153,21 @@ export function RightPanel({
   onRemoveAnnotation,
   onQualityAction,
 }: RightPanelProps) {
-  const [tab, setTab] = useState<'inspect' | 'style' | 'audit'>('inspect')
+  const [tab, setTab] = useState<'inspect' | 'style' | 'quality'>('inspect')
   const [docMode, setDocMode] = useState<'legend' | 'methods'>('legend')
-  const [methodsText, setMethodsText] = useState('')
+  const [methodsText, setMethodsText] = useState<string>('')
   const [copied, setCopied] = useState(false)
 
   const issueCount = quality.errorCount + quality.warnCount
+
   const selectedRect = selectedPanelIndex >= 0 ? computed.rects[selectedPanelIndex] : undefined
-  const panelDpiInfo =
+  const selectedDpi =
     selectedPanel && selectedFigure && selectedRect
-      ? panelEffectiveDpi(selectedPanel, selectedFigure, selectedRect)
+      ? Math.round(panelEffectiveDpi(selectedPanel, selectedFigure, selectedRect).dpi)
       : null
 
-  const printedBarMM =
-    selectedPanel && selectedFigure && selectedRect
+  const barMM =
+    selectedPanel && selectedFigure && selectedRect && selectedFigure.umPerPx
       ? scaleBarLengthMM(
           selectedPanel.scaleBar,
           selectedFigure,
@@ -168,6 +177,10 @@ export function RightPanel({
           selectedPanel.adjustments,
         )
       : 0
+
+  const detectedStrip = selectedFigure
+    ? (selectedFigure.detectedStripPx ?? detectInstrumentStrip(selectedFigure.canvas))
+    : 0
 
   const insetSrcPanel = selectedInset
     ? (panels.find((p) => p.id === selectedInset.sourcePanelId) ?? null)
@@ -217,53 +230,46 @@ export function RightPanel({
   const selectedLutDef = selectedPanel ? SCIENTIFIC_LUTS[selectedPanel.adjustments.lut] : null
 
   return (
-    <aside className="studio-surface flex w-[280px] shrink-0 flex-col border-l">
-      {/* 3-Tab 顶栏 */}
-      <div className="flex border-b border-[#d4d6dc] px-2 pt-2 dark:border-[#2e313a]">
-        <button
-          type="button"
-          onClick={() => setTab('inspect')}
-          className={`flex-1 border-b-2 pb-1.5 text-[11.5px] font-medium transition-colors ${
-            tab === 'inspect'
-              ? 'border-[#2563eb] text-[#18191d] dark:text-[#f2f4f8]'
-              : 'border-transparent text-[#6b707d] hover:text-[#18191d] dark:hover:text-[#eceef2]'
-          }`}
-        >
-          选中对象
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('style')}
-          className={`flex-1 border-b-2 pb-1.5 text-[11.5px] font-medium transition-colors ${
-            tab === 'style'
-              ? 'border-[#2563eb] text-[#18191d] dark:text-[#f2f4f8]'
-              : 'border-transparent text-[#6b707d] hover:text-[#18191d] dark:hover:text-[#eceef2]'
-          }`}
-        >
-          标号与图注
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('audit')}
-          className={`flex flex-1 items-center justify-center gap-1 border-b-2 pb-1.5 text-[11.5px] font-medium transition-colors ${
-            tab === 'audit'
-              ? 'border-[#2563eb] text-[#18191d] dark:text-[#f2f4f8]'
-              : 'border-transparent text-[#6b707d] hover:text-[#18191d] dark:hover:text-[#eceef2]'
-          }`}
-        >
-          <span>质检</span>
-          {issueCount > 0 ? (
-            <span
-              className={`rounded-[3px] px-1 text-[10px] font-semibold tabular-nums text-white ${
-                quality.errorCount > 0 ? 'bg-[#dc2626]' : 'bg-[#b45309]'
-              }`}
-            >
-              {issueCount}
-            </span>
-          ) : (
-            <CheckCircle2 size={11} className="text-[#15803d] dark:text-[#4ade80]" />
-          )}
-        </button>
+    <aside className="studio-surface flex w-[304px] shrink-0 flex-col border-l">
+      {/* 顶部分段胶囊切换（告别旧版生硬下划线标签） */}
+      <div className="border-b border-[#eceef2] p-2.5 dark:border-white/[0.06]">
+        <div className="fs-seg w-full">
+          <button
+            type="button"
+            data-active={tab === 'inspect'}
+            onClick={() => setTab('inspect')}
+            className="fs-seg-item flex-1"
+          >
+            选中对象
+          </button>
+          <button
+            type="button"
+            data-active={tab === 'style'}
+            onClick={() => setTab('style')}
+            className="fs-seg-item flex-1"
+          >
+            标号与图注
+          </button>
+          <button
+            type="button"
+            data-active={tab === 'quality'}
+            onClick={() => setTab('quality')}
+            className="fs-seg-item flex-1 gap-1.5"
+          >
+            <span>质检</span>
+            {issueCount > 0 ? (
+              <span
+                className={`rounded-[4px] px-1.5 py-[0.5px] text-[10px] font-semibold tabular-nums text-white ${
+                  quality.errorCount > 0 ? 'bg-[#dc2626]' : 'bg-[#d97706]'
+                }`}
+              >
+                {issueCount}
+              </span>
+            ) : (
+              <CheckCircle2 size={11} className="text-[#15803d] dark:text-[#4ade80]" />
+            )}
+          </button>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -274,7 +280,7 @@ export function RightPanel({
               action={
                 <button
                   type="button"
-                  className="fs-btn h-[22px] px-1.5 text-[#dc2626]"
+                  className="fs-btn h-[24px] px-2 text-[#dc2626] dark:text-[#f87171]"
                   onClick={() => onRemoveAnnotation(selectedAnnotation.id)}
                 >
                   <Trash2 size={11} />
@@ -284,40 +290,34 @@ export function RightPanel({
             >
               {selectedAnnotation.kind === 'text' ? (
                 <>
-                  <Field label="内容">
+                  <Field label="标注内容">
                     <input
                       type="text"
                       className="fs-input text-left"
                       value={selectedAnnotation.text ?? ''}
+                      placeholder="如 *** / p < 0.001 / GB"
                       onChange={(e) =>
                         onAnnotationChange(selectedAnnotation.id, { text: e.target.value })
                       }
                     />
                   </Field>
-                  <div className="flex flex-wrap justify-end gap-1 py-0.5">
-                    {['*', '**', '***', 'ns', 'p < 0.01'].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        className="fs-btn h-[22px] px-1.5 text-[10.5px]"
-                        onClick={() => onAnnotationChange(selectedAnnotation.id, { text: preset })}
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-                  <Field label="字号">
+                  <Field label="字号 / 粗体">
                     <NumberInput
                       value={selectedAnnotation.fontPt ?? 8}
                       min={5}
-                      max={20}
+                      max={28}
                       step={0.5}
                       suffix="pt"
+                      className="w-[78px]"
                       onChange={(v) => onAnnotationChange(selectedAnnotation.id, { fontPt: v })}
                     />
                     <button
                       type="button"
-                      className="fs-btn h-[26px] px-2 font-bold"
+                      className={`fs-btn h-[28px] px-2.5 text-[11px] ${
+                        selectedAnnotation.bold
+                          ? 'bg-[#14161c] text-white dark:bg-white/[0.14] dark:text-white'
+                          : ''
+                      }`}
                       onClick={() =>
                         onAnnotationChange(selectedAnnotation.id, { bold: !selectedAnnotation.bold })
                       }
@@ -338,7 +338,24 @@ export function RightPanel({
                   />
                 </Field>
               )}
-              <Field label="对比描边">
+              <Field label="颜色">
+                <div className="flex items-center gap-1.5">
+                  {['#f59e0b', '#ffffff', '#ef4444', '#06b6d4', '#111111'].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => onAnnotationChange(selectedAnnotation.id, { color: c })}
+                      className={`h-[20px] w-[20px] rounded-[5px] ring-1 ring-inset ${
+                        selectedAnnotation.color.toLowerCase() === c
+                          ? 'ring-2 ring-[#2563eb] ring-offset-1 dark:ring-[#3b82f6] dark:ring-offset-[#131519]'
+                          : 'ring-black/15 dark:ring-white/20'
+                      }`}
+                      style={{ background: c }}
+                    />
+                  ))}
+                </div>
+              </Field>
+              <Field label="反色描边">
                 <Segmented
                   value={selectedAnnotation.outline ? 'on' : 'off'}
                   onChange={(v) => onAnnotationChange(selectedAnnotation.id, { outline: v === 'on' })}
@@ -348,39 +365,14 @@ export function RightPanel({
                   ]}
                 />
               </Field>
-              <Field label="颜色">
-                <div className="flex items-center gap-1">
-                  {SWATCHES.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => onAnnotationChange(selectedAnnotation.id, { color: c })}
-                      className={`h-[18px] w-[18px] rounded-[3px] border ${
-                        selectedAnnotation.color.toLowerCase() === c
-                          ? 'border-[#2563eb] ring-1 ring-[#2563eb]'
-                          : 'border-[#cfd2d9] dark:border-[#3c404c]'
-                      }`}
-                      style={{ background: c }}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    value={selectedAnnotation.color}
-                    onChange={(e) =>
-                      onAnnotationChange(selectedAnnotation.id, { color: e.target.value })
-                    }
-                    className="h-[18px] w-6 cursor-pointer rounded-[3px] border border-[#cfd2d9] bg-transparent"
-                  />
-                </div>
-              </Field>
             </SectionBlock>
           ) : selectedInset ? (
             <SectionBlock
-              title={`局部放大框 · 面板 ${insetSrcPanel ? formatLabel(insetSrcPanel.label, labelConfig.style) : '—'}`}
+              title={`局部放大框 · 源面板 ${insetSrcPanel ? formatLabel(insetSrcPanel.label, labelConfig.style) : ''}`}
               action={
                 <button
                   type="button"
-                  className="fs-btn h-[22px] px-1.5 text-[#dc2626]"
+                  className="fs-btn h-[24px] px-2 text-[#dc2626] dark:text-[#f87171]"
                   onClick={() => onRemoveInset(selectedInset.id)}
                 >
                   <Trash2 size={11} />
@@ -388,21 +380,27 @@ export function RightPanel({
                 </button>
               }
             >
-              <Readout
-                label="放大框有效 DPI"
-                value={insetDpi !== null ? `${insetDpi} dpi${insetDpi < 300 ? '（偏低）' : ''}` : '—'}
-              />
+              {insetDpi !== null ? (
+                <div className="mb-1 grid grid-cols-2 gap-2">
+                  <MetricTile
+                    label="放大框有效 DPI"
+                    value={`${insetDpi} dpi`}
+                    tone={insetDpi >= 300 ? 'ok' : insetDpi >= 200 ? 'warn' : 'error'}
+                  />
+                  <MetricTile label="框宽" value={`${round1(selectedInset.wMM)} mm`} />
+                </div>
+              ) : null}
               <Field label="放大框宽">
                 <NumberInput
                   value={round1(selectedInset.wMM)}
-                  min={8}
-                  max={computed.canvasW}
+                  min={10}
+                  max={120}
                   step={1}
                   suffix="mm"
                   onChange={(v) => onInsetChange(selectedInset.id, { wMM: v })}
                 />
               </Field>
-              <Field label="边框线宽">
+              <Field label="框线粗细">
                 <NumberInput
                   value={selectedInset.borderMM}
                   min={0.15}
@@ -412,7 +410,24 @@ export function RightPanel({
                   onChange={(v) => onInsetChange(selectedInset.id, { borderMM: v })}
                 />
               </Field>
-              <Field label="连接线">
+              <Field label="边框颜色">
+                <div className="flex items-center gap-1.5">
+                  {['#f59e0b', '#06b6d4', '#ef4444', '#ffffff', '#111111'].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => onInsetChange(selectedInset.id, { color: c })}
+                      className={`h-[20px] w-[20px] rounded-[5px] ring-1 ring-inset ${
+                        selectedInset.color.toLowerCase() === c
+                          ? 'ring-2 ring-[#2563eb] ring-offset-1 dark:ring-[#3b82f6] dark:ring-offset-[#131519]'
+                          : 'ring-black/15 dark:ring-white/20'
+                      }`}
+                      style={{ background: c }}
+                    />
+                  ))}
+                </div>
+              </Field>
+              <Field label="指向连线">
                 <Segmented
                   value={selectedInset.connect ? 'on' : 'off'}
                   onChange={(v) => onInsetChange(selectedInset.id, { connect: v === 'on' })}
@@ -422,93 +437,102 @@ export function RightPanel({
                   ]}
                 />
               </Field>
-              <Field label="内置微缩标尺">
+              <Field label="微缩标尺">
                 <Segmented
                   value={selectedInset.showScaleBar ? 'on' : 'off'}
                   onChange={(v) => onInsetChange(selectedInset.id, { showScaleBar: v === 'on' })}
                   options={[
                     { value: 'on', label: '自动换算' },
-                    { value: 'off', label: '关闭' },
+                    { value: 'off', label: '隐藏' },
                   ]}
                 />
-              </Field>
-              <Field label="颜色">
-                <div className="flex items-center gap-1">
-                  {SWATCHES.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => onInsetChange(selectedInset.id, { color: c })}
-                      className={`h-[18px] w-[18px] rounded-[3px] border ${
-                        selectedInset.color.toLowerCase() === c
-                          ? 'border-[#2563eb] ring-1 ring-[#2563eb]'
-                          : 'border-[#cfd2d9] dark:border-[#3c404c]'
-                      }`}
-                      style={{ background: c }}
-                    />
-                  ))}
-                </div>
               </Field>
             </SectionBlock>
           ) : selectedPanel ? (
             <>
-              <SectionBlock
-                title={`面板 ${formatLabel(selectedPanel.label, labelConfig.style)}`}
-                action={
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      className="fs-btn h-[22px] px-1.5 text-[10.5px]"
-                      disabled={!selectedPanel.figureId}
-                      onClick={() => onClearPanel(selectedPanel.id)}
-                    >
-                      清空
-                    </button>
-                    <button
-                      type="button"
-                      className="fs-btn h-[22px] px-1.5 text-[#dc2626]"
-                      disabled={panels.length <= 1}
-                      onClick={() => onRemovePanel(selectedPanel.id)}
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  </div>
-                }
-              >
-                <Readout label="素材" value={selectedFigure ? selectedFigure.name : '空槽位'} />
-                {panelDpiInfo ? (
-                  <div className="fs-field">
-                    <span className="fs-label">真实有效 DPI</span>
-                    <span
-                      className={`text-[11.5px] font-semibold tabular-nums ${
-                        panelDpiInfo.dpi >= 300
-                          ? 'text-[#15803d] dark:text-[#4ade80]'
-                          : panelDpiInfo.dpi >= 200
-                            ? 'text-[#b45309] dark:text-[#fbbf24]'
-                            : 'text-[#dc2626] dark:text-[#f87171]'
-                      }`}
-                    >
-                      {Math.round(panelDpiInfo.dpi)} dpi
+              {/* 面板头 + 双列遥测摘要卡片 */}
+              <div className="border-b border-[#eceef2] px-3.5 py-3 dark:border-white/[0.06]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="grid h-5 min-w-[22px] shrink-0 place-items-center rounded-[5px] bg-[#14161c] px-1.5 text-[11px] font-semibold text-white dark:bg-white/[0.12] dark:text-white">
+                      {formatLabel(selectedPanel.label, labelConfig.style)}
+                    </span>
+                    <span className="truncate text-[12px] font-semibold text-[#14161c] dark:text-[#f2f4f8]">
+                      {selectedFigure ? selectedFigure.name : '空白面板槽位'}
                     </span>
                   </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {selectedFigure ? (
+                      <button
+                        type="button"
+                        className="fs-btn h-[24px] px-2 text-[10.5px]"
+                        onClick={() => onClearPanel(selectedPanel.id)}
+                      >
+                        清空
+                      </button>
+                    ) : null}
+                    {panels.length > 1 ? (
+                      <button
+                        type="button"
+                        className="fs-btn h-[24px] w-[24px] p-0 text-[#dc2626] dark:text-[#f87171]"
+                        title="移除此面板槽位"
+                        onClick={() => onRemovePanel(selectedPanel.id)}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {selectedFigure ? (
+                  <div className="mt-2.5 grid grid-cols-2 gap-2">
+                    <MetricTile
+                      label="真实有效 DPI"
+                      value={selectedDpi !== null ? `${selectedDpi} dpi` : '—'}
+                      tone={
+                        selectedDpi === null
+                          ? 'default'
+                          : selectedDpi >= 300
+                            ? 'ok'
+                            : selectedDpi >= 200
+                              ? 'warn'
+                              : 'error'
+                      }
+                    />
+                    <MetricTile
+                      label="像素物理比例"
+                      value={
+                        selectedFigure.umPerPx
+                          ? `${(selectedFigure.umPerPx * 1000).toFixed(1)} nm/px`
+                          : '未校准'
+                      }
+                      tone={selectedFigure.umPerPx ? 'default' : 'warn'}
+                    />
+                  </div>
                 ) : null}
+              </div>
+
+              {/* 可折叠分组 1：版位与视口 */}
+              <SectionBlock title="版位与无损视口" collapsible defaultOpen>
                 <Field label="角标短签">
                   <input
                     type="text"
-                    placeholder="如 Control / Ch1"
-                    className="fs-input w-[138px] text-left"
+                    className="fs-input text-left"
+                    placeholder="如 Control / Nuclei"
                     value={selectedPanel.headerTag ?? ''}
-                    onChange={(e) => onPanelChange(selectedPanel.id, { headerTag: e.target.value })}
+                    onChange={(e) =>
+                      onPanelChange(selectedPanel.id, { headerTag: e.target.value })
+                    }
                   />
                 </Field>
-                <Field label="跨列 / 跨行">
+                <Field label="跨列 × 跨行">
                   <Stepper
                     value={selectedPanel.colSpan}
                     min={1}
                     max={layout.grid.cols}
                     onChange={(v) => onPanelChange(selectedPanel.id, { colSpan: v })}
                   />
-                  <span className="text-[10px] text-[#787d8a]">×</span>
+                  <span className="text-[10px] text-[#808694]">×</span>
                   <Stepper
                     value={selectedPanel.rowSpan}
                     min={1}
@@ -516,119 +540,121 @@ export function RightPanel({
                     onChange={(v) => onPanelChange(selectedPanel.id, { rowSpan: v })}
                   />
                 </Field>
-                <Field label="适配模式">
+                <Field label="填充适配">
                   <Segmented
                     value={selectedPanel.fit}
                     onChange={(v) => onPanelChange(selectedPanel.id, { fit: v })}
                     options={[
-                      { value: 'cover', label: '裁切铺满' },
+                      { value: 'cover', label: '裁切填满' },
                       { value: 'contain', label: '完整留白' },
                     ]}
                   />
                 </Field>
-                <div className="pt-0.5">
-                  <div className="mb-1 flex items-center justify-between text-[11px]">
-                    <span className="text-[#5c606c] dark:text-[#969ba8]">无损视口缩放</span>
-                    <div className="flex items-center gap-1.5">
-                      <span className="tabular-nums">{Math.round(selectedPanel.viewport.zoom * 100)}%</span>
+
+                {selectedFigure ? (
+                  <div className="space-y-2 pt-1">
+                    <div>
+                      <div className="mb-1 flex items-center justify-between">
+                        <span className="fs-label">视口缩放</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-semibold tabular-nums text-[#14161c] dark:text-[#eef0f4]">
+                            {Math.round(selectedPanel.viewport.zoom * 100)}%
+                          </span>
+                          {selectedPanel.viewport.zoom > 1.01 ? (
+                            <button
+                              type="button"
+                              className="text-[10.5px] font-medium text-[#1d5fe0] hover:underline dark:text-[#60a5fa]"
+                              onClick={() => onViewportChange(selectedPanel.id, defaultViewport())}
+                            >
+                              复位
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                      <input
+                        type="range"
+                        className="fs-slider"
+                        min={MIN_VIEWPORT_ZOOM}
+                        max={MAX_VIEWPORT_ZOOM}
+                        step={0.05}
+                        value={selectedPanel.viewport.zoom}
+                        onChange={(e) =>
+                          onViewportChange(selectedPanel.id, {
+                            ...selectedPanel.viewport,
+                            zoom: Number(e.target.value),
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
-                        disabled={selectedPanel.viewport.zoom <= 1.01}
-                        onClick={() => onViewportChange(selectedPanel.id, defaultViewport())}
-                        className="text-[#6b707d] hover:text-[#18191d] disabled:opacity-35 dark:hover:text-white"
-                        title="重置视口"
+                        className={`fs-btn h-[28px] text-[11px] ${
+                          syncEnabled && selectedPanel.syncSelected
+                            ? 'bg-[#1d5fe0]/12 text-[#1d5fe0] ring-1 ring-inset ring-[#1d5fe0]/30 dark:bg-[#3b82f6]/20 dark:text-[#93c5fd]'
+                            : ''
+                        }`}
+                        onClick={() => {
+                          if (!syncEnabled) onToggleSync(true)
+                          onTogglePanelSync(selectedPanel.id)
+                        }}
                       >
-                        <RotateCcw size={11} />
+                        <Link2 size={12} />
+                        同步 ROI
+                      </button>
+                      <button
+                        type="button"
+                        className="fs-btn h-[28px] text-[11px]"
+                        onClick={onStartInset}
+                      >
+                        + 局部放大 (Z)
                       </button>
                     </div>
-                  </div>
-                  <input
-                    type="range"
-                    className="fs-slider"
-                    min={MIN_VIEWPORT_ZOOM}
-                    max={MAX_VIEWPORT_ZOOM}
-                    step={0.05}
-                    value={selectedPanel.viewport.zoom}
-                    disabled={!selectedFigure}
-                    onChange={(e) =>
-                      onViewportChange(selectedPanel.id, {
-                        ...selectedPanel.viewport,
-                        zoom: Number(e.target.value),
-                      })
-                    }
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-1 pt-1">
-                  <button
-                    type="button"
-                    className={`fs-btn h-[24px] flex-1 px-1.5 text-[10.5px] ${
-                      selectedPanel.syncSelected && syncEnabled ? 'border-[#2563eb] text-[#2563eb]' : ''
-                    }`}
-                    onClick={() => {
-                      if (!syncEnabled) onToggleSync(true)
-                      onTogglePanelSync(selectedPanel.id)
-                    }}
-                  >
-                    <Link2 size={11} />
-                    {selectedPanel.syncSelected && syncEnabled ? '已同步 ROI' : '同步 ROI'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!selectedFigure}
-                    className="fs-btn h-[24px] px-1.5 text-[10.5px]"
-                    onClick={onStartInset}
-                  >
-                    + 放大 (Z)
-                  </button>
-                  {selectedFigure && selectedPanel.adjustments.channelMode === 'rgb' ? (
+
                     <button
                       type="button"
-                      className="fs-btn h-[24px] w-full text-[10.5px]"
-                      title="借鉴 QuickFigures 与 PLOS Biology 2021：拆成红通道灰度 + 绿通道灰度 + 品红/青 Merge 并绑定同步 ROI"
+                      className="fs-btn h-[28px] w-full text-[11px]"
+                      title="按 PLOS Biology 2021 规范自动生成：单通道灰度 Ch1 | Ch2 | 品红青 Merge（同步 ROI）"
                       onClick={() => onSplitChannels(selectedPanel.id)}
                     >
-                      <Layers size={11} />
-                      一键拆荧光单通道组图 (Ch1 | Ch2 | Merge)
+                      <Layers size={12} />
+                      一键拆荧光单通道组图
                     </button>
-                  ) : null}
-                </div>
+                  </div>
+                ) : null}
               </SectionBlock>
 
               {selectedFigure ? (
                 <>
+                  {/* 可折叠分组 2：物理标尺 */}
                   <SectionBlock
                     title="物理标尺"
+                    collapsible
+                    defaultOpen
                     action={
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          className="fs-btn h-[22px] px-1.5 text-[10.5px]"
+                          className="fs-btn h-[24px] px-2 text-[10.5px]"
                           title="自动视觉检测并吸附原图底部自带白色标尺"
                           onClick={() => onAutoSnapScaleBar(selectedPanel.id)}
                         >
-                          <Zap size={10} />
+                          <Zap size={10} className="text-[#d97706] dark:text-[#fbbf24]" />
                           吸附
                         </button>
                         <button
                           type="button"
-                          className="fs-btn h-[22px] px-1.5 text-[10.5px]"
+                          className="fs-btn h-[24px] px-2 text-[10.5px]"
                           onClick={onStartCalibrate}
                         >
                           <Ruler size={10} />
-                          拉线 (R)
+                          拉线
                         </button>
                       </div>
                     }
                   >
-                    <Readout
-                      label="像素比例"
-                      value={
-                        selectedFigure.umPerPx
-                          ? `${(selectedFigure.umPerPx * 1000).toFixed(1)} nm/px`
-                          : '未校准'
-                      }
-                    />
-                    <Field label="显示标尺">
+                    <Field label="标尺状态">
                       <Segmented
                         value={selectedPanel.scaleBar.enabled ? 'on' : 'off'}
                         onChange={(v) =>
@@ -640,7 +666,7 @@ export function RightPanel({
                         ]}
                       />
                     </Field>
-                    <Field label="物理长度">
+                    <Field label="标尺长度">
                       <NumberInput
                         value={selectedPanel.scaleBar.lengthUM}
                         min={0.01}
@@ -650,10 +676,10 @@ export function RightPanel({
                         onChange={(v) => onPanelScaleBarChange(selectedPanel.id, { lengthUM: v })}
                       />
                     </Field>
-                    <div className="flex items-center gap-1 pt-0.5">
+                    <div className="flex items-center gap-1.5 pt-0.5">
                       <button
                         type="button"
-                        className="fs-btn h-[22px] flex-1 px-1 text-[10.5px]"
+                        className="fs-btn h-[25px] flex-1 px-2 text-[10.5px]"
                         onClick={() =>
                           onPanelScaleBarChange(selectedPanel.id, {
                             lengthUM: suggestBarLength(selectedFigure),
@@ -664,7 +690,7 @@ export function RightPanel({
                       </button>
                       <button
                         type="button"
-                        className="fs-btn h-[22px] px-2 text-[10.5px]"
+                        className="fs-btn h-[25px] px-2.5 text-[10.5px]"
                         onClick={() =>
                           onPanelScaleBarChange(selectedPanel.id, {
                             lengthUM: niceScaleLength(selectedPanel.scaleBar.lengthUM / 2),
@@ -675,7 +701,7 @@ export function RightPanel({
                       </button>
                       <button
                         type="button"
-                        className="fs-btn h-[22px] px-2 text-[10.5px]"
+                        className="fs-btn h-[25px] px-2.5 text-[10.5px]"
                         onClick={() =>
                           onPanelScaleBarChange(selectedPanel.id, {
                             lengthUM: niceScaleLength(selectedPanel.scaleBar.lengthUM * 2),
@@ -686,17 +712,20 @@ export function RightPanel({
                       </button>
                     </div>
                     <Readout
-                      label="实际印刷长度"
-                      value={printedBarMM > 0 ? `${round1(printedBarMM)} mm` : '—'}
+                      label="纸面实际印刷长"
+                      value={barMM > 0 ? `${round1(barMM)} mm` : '—'}
                     />
                   </SectionBlock>
 
+                  {/* 可折叠分组 3：QUAREP-LiMi 直方图 + 科学色表色板 */}
                   <SectionBlock
-                    title="直方图线性窗 & 科学色表"
+                    title="直方图与科学色表"
+                    collapsible
+                    defaultOpen
                     action={
                       <button
                         type="button"
-                        className="text-[10.5px] text-[#6b707d] hover:text-[#18191d] dark:hover:text-white"
+                        className="text-[10.5px] font-medium text-[#7c8290] transition-colors hover:text-[#14161c] dark:hover:text-white"
                         onClick={() =>
                           onPanelAdjustmentsChange(selectedPanel.id, defaultAdjustments())
                         }
@@ -712,26 +741,35 @@ export function RightPanel({
                       onChange={(patch) => onPanelAdjustmentsChange(selectedPanel.id, patch)}
                     />
 
-                    <Field label="对照组公平锁">
+                    {/* 对照组公平锁 */}
+                    <div className="flex items-center justify-between rounded-[7px] bg-[#f1f2f5] px-2.5 py-2 dark:bg-[#1a1d24]">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-medium text-[#1c1f28] dark:text-[#e6e9f0]">
+                          对照组公平锁
+                        </div>
+                        <div className="text-[9.5px] text-[#7c8290]">
+                          同锁面板严格共享 Min/Max/LUT
+                        </div>
+                      </div>
                       <button
                         type="button"
-                        className={`fs-btn h-[24px] px-2 text-[10.5px] ${
+                        className={`fs-btn h-[25px] shrink-0 px-2 text-[10.5px] ${
                           selectedPanel.adjustments.lutLocked
-                            ? 'border-[#2563eb] bg-[#2563eb]/10 text-[#1d4ed8] dark:text-[#93c5fd]'
+                            ? 'bg-[#15803d]/15 text-[#15803d] ring-1 ring-inset ring-[#15803d]/35 dark:bg-[#4ade80]/15 dark:text-[#4ade80]'
                             : ''
                         }`}
-                        title="锁定后，所有已锁定面板强制同步完全一致的 Min/Max 线性显示窗与色表（QUAREP-LiMi）"
                         onClick={() =>
                           onPanelAdjustmentsChange(selectedPanel.id, {
                             lutLocked: !selectedPanel.adjustments.lutLocked,
                           })
                         }
                       >
-                        <Lock size={11} />
-                        {selectedPanel.adjustments.lutLocked ? '已锁定同步' : '加入公平锁'}
+                        <Lock size={10} />
+                        {selectedPanel.adjustments.lutLocked ? '已锁定' : '锁定'}
                       </button>
-                    </Field>
+                    </div>
 
+                    {/* 单通道提取 */}
                     <Field label="通道提取">
                       <Segmented<ChannelExtractMode>
                         value={selectedPanel.adjustments.channelMode}
@@ -747,124 +785,199 @@ export function RightPanel({
                       />
                     </Field>
 
-                    <Field label="科学色表 LUT">
-                      <Select<ScientificLutId>
-                        className="w-[144px]"
-                        value={selectedPanel.adjustments.lut}
-                        onChange={(v) => onPanelAdjustmentsChange(selectedPanel.id, { lut: v })}
-                        options={LUT_LIST.map((l) => ({ value: l.id, label: l.label }))}
-                      />
-                    </Field>
+                    {/* 可视化 Crameri 科学色表色板（取代原生下拉框） */}
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex items-center justify-between">
+                        <span className="fs-label">科学色表 LUT</span>
+                        {selectedLutDef?.table ? (
+                          <button
+                            type="button"
+                            className={`rounded-[5px] px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                              selectedPanel.adjustments.showColorbar
+                                ? 'bg-[#1d5fe0]/12 text-[#1d5fe0] dark:bg-[#3b82f6]/20 dark:text-[#93c5fd]'
+                                : 'bg-[#f1f2f5] text-[#646975] hover:text-[#14161c] dark:bg-[#1a1d24] dark:text-[#8c93a3]'
+                            }`}
+                            onClick={() =>
+                              onPanelAdjustmentsChange(selectedPanel.id, {
+                                showColorbar: !selectedPanel.adjustments.showColorbar,
+                              })
+                            }
+                          >
+                            {selectedPanel.adjustments.showColorbar ? '色标条：开' : '+ 色标条'}
+                          </button>
+                        ) : null}
+                      </div>
 
-                    {selectedLutDef?.cssGradient ? (
-                      <div className="flex items-center gap-2 py-0.5">
-                        <div
-                          className="h-2.5 flex-1 rounded-[2px] border border-black/15"
-                          style={{ background: selectedLutDef.cssGradient }}
-                        />
-                        {selectedLutDef.table ? (
-                          <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[10.5px] text-[#5c606c] dark:text-[#969ba8]">
-                            <input
-                              type="checkbox"
-                              checked={selectedPanel.adjustments.showColorbar}
-                              onChange={(e) =>
+                      <div className="grid grid-cols-4 gap-1">
+                        {LUT_LIST.map((lut) => {
+                          const active = selectedPanel.adjustments.lut === lut.id
+                          return (
+                            <button
+                              key={lut.id}
+                              type="button"
+                              title={lut.label}
+                              onClick={() =>
                                 onPanelAdjustmentsChange(selectedPanel.id, {
-                                  showColorbar: e.target.checked,
+                                  lut: lut.id,
+                                  showColorbar: lut.table
+                                    ? selectedPanel.adjustments.showColorbar
+                                    : false,
                                 })
                               }
-                              className="accent-[#2563eb]"
-                            />
-                            色标
-                          </label>
-                        ) : null}
+                              className={`flex flex-col items-center gap-1 rounded-[6px] p-1.5 transition-colors ${
+                                active
+                                  ? 'bg-[#14161c] text-white ring-1 ring-[#3b82f6] dark:bg-[#252a36] dark:text-white'
+                                  : 'bg-[#f1f2f5] text-[#525763] hover:bg-[#e5e7ee] dark:bg-[#1a1d24] dark:text-[#969dad] dark:hover:bg-[#222631]'
+                              }`}
+                            >
+                              <span
+                                className="h-[6px] w-full rounded-[2px] ring-1 ring-inset ring-black/15 dark:ring-white/15"
+                                style={{
+                                  background:
+                                    lut.id === 'none'
+                                      ? 'linear-gradient(90deg, #ef4444, #22c55e, #3b82f6)'
+                                      : lut.cssGradient,
+                                }}
+                              />
+                              <span className="w-full truncate text-center text-[9.5px] font-medium">
+                                {SHORT_LUT_NAME[lut.id]}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Gamma 精密微调 */}
+                    <div className="pt-1">
+                      <div className="mb-1 flex items-center justify-between">
+                        <span className="fs-label">Gamma（非线性需披露）</span>
+                        <span
+                          className={`text-[11px] font-semibold tabular-nums ${
+                            Math.abs(selectedPanel.adjustments.gamma - 1) > 0.01
+                              ? 'text-[#d97706] dark:text-[#fbbf24]'
+                              : 'text-[#14161c] dark:text-[#eef0f4]'
+                          }`}
+                        >
+                          {selectedPanel.adjustments.gamma.toFixed(2)}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        className="fs-slider"
+                        min={0.4}
+                        max={2.2}
+                        step={0.05}
+                        value={selectedPanel.adjustments.gamma}
+                        onChange={(e) =>
+                          onPanelAdjustmentsChange(selectedPanel.id, {
+                            gamma: Number(e.target.value),
+                          })
+                        }
+                      />
+                    </div>
+
+                    {/* 底部仪器黑条裁切 */}
+                    {detectedStrip >= 24 || selectedPanel.adjustments.cropBottomPx > 0 ? (
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="fs-label">仪器黑条裁切</span>
+                        <div className="flex items-center gap-1.5">
+                          <NumberInput
+                            value={selectedPanel.adjustments.cropBottomPx}
+                            min={0}
+                            max={Math.floor(selectedFigure.height * 0.35)}
+                            step={2}
+                            suffix="px"
+                            className="w-[78px]"
+                            onChange={(v) =>
+                              onPanelAdjustmentsChange(selectedPanel.id, {
+                                cropBottomPx: Math.round(v),
+                              })
+                            }
+                          />
+                          {detectedStrip >= 24 && selectedPanel.adjustments.cropBottomPx === 0 ? (
+                            <button
+                              type="button"
+                              className="fs-btn h-[28px] px-2 text-[10.5px]"
+                              onClick={() =>
+                                onPanelAdjustmentsChange(selectedPanel.id, {
+                                  cropBottomPx: detectedStrip,
+                                })
+                              }
+                            >
+                              <Scissors size={10} />
+                              -{detectedStrip}
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
                     ) : null}
 
-                    <Field label="底部黑条裁切">
-                      <NumberInput
-                        value={selectedPanel.adjustments.cropBottomPx}
-                        min={0}
-                        max={Math.floor(selectedFigure.height * 0.4)}
-                        step={2}
-                        suffix="px"
-                        className="w-[74px]"
-                        onChange={(v) =>
-                          onPanelAdjustmentsChange(selectedPanel.id, { cropBottomPx: v })
-                        }
-                      />
-                      <button
-                        type="button"
-                        className="fs-btn h-[26px] px-1.5 text-[10.5px]"
-                        onClick={() => {
-                          const px =
-                            selectedFigure.detectedStripPx ??
-                            detectInstrumentStrip(selectedFigure.canvas)
-                          onPanelAdjustmentsChange(selectedPanel.id, { cropBottomPx: px })
-                        }}
-                      >
-                        <Scissors size={11} />
-                        自动
-                      </button>
+                    {/* 旋转与反色 */}
+                    <Field label="旋转与反色">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          className="fs-btn h-[26px] px-2"
+                          title="逆时针旋转 90°"
+                          onClick={() =>
+                            onPanelAdjustmentsChange(selectedPanel.id, {
+                              rotation: (((selectedPanel.adjustments.rotation + 270) % 360) as
+                                | 0
+                                | 90
+                                | 180
+                                | 270),
+                            })
+                          }
+                        >
+                          <RotateCcw size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="fs-btn h-[26px] px-2"
+                          title="顺时针旋转 90°"
+                          onClick={() =>
+                            onPanelAdjustmentsChange(selectedPanel.id, {
+                              rotation: (((selectedPanel.adjustments.rotation + 90) % 360) as
+                                | 0
+                                | 90
+                                | 180
+                                | 270),
+                            })
+                          }
+                        >
+                          <RotateCw size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className={`fs-btn h-[26px] px-2.5 text-[11px] ${
+                            selectedPanel.adjustments.invert
+                              ? 'bg-[#14161c] text-white dark:bg-white/[0.14] dark:text-white'
+                              : ''
+                          }`}
+                          onClick={() =>
+                            onPanelAdjustmentsChange(selectedPanel.id, {
+                              invert: !selectedPanel.adjustments.invert,
+                            })
+                          }
+                        >
+                          反色
+                        </button>
+                      </div>
                     </Field>
-
-                    <div className="flex items-center gap-1 pt-0.5">
-                      <button
-                        type="button"
-                        className="fs-btn h-[24px] flex-1 text-[10.5px]"
-                        onClick={() =>
-                          onPanelAdjustmentsChange(selectedPanel.id, {
-                            rotation: (((selectedPanel.adjustments.rotation + 90) % 360) as
-                              | 0
-                              | 90
-                              | 180
-                              | 270),
-                          })
-                        }
-                      >
-                        <RotateCw size={11} />
-                        旋转 ({selectedPanel.adjustments.rotation}°)
-                      </button>
-                      <button
-                        type="button"
-                        className={`fs-btn h-[24px] flex-1 text-[10.5px] ${
-                          selectedPanel.adjustments.invert ? 'border-[#2563eb] text-[#2563eb]' : ''
-                        }`}
-                        onClick={() =>
-                          onPanelAdjustmentsChange(selectedPanel.id, {
-                            invert: !selectedPanel.adjustments.invert,
-                          })
-                        }
-                      >
-                        线性反色
-                      </button>
-                    </div>
                   </SectionBlock>
                 </>
               ) : null}
             </>
           ) : (
-            <SectionBlock title="画布概览">
-              <Readout
-                label="物理画幅"
-                value={`${round1(computed.canvasW)} × ${round1(computed.canvasH)} mm`}
-              />
-              <Readout label="面板 / 放大框" value={`${panels.length} 面板 · ${insets.length} 放大框`} />
-              <Readout
-                label="最低有效 DPI"
-                value={quality.minPanelDpi ? `${quality.minPanelDpi} dpi` : '—'}
-              />
-              <div className="mt-2 space-y-1 border-t border-[#e2e4ea] pt-2 text-[11px] text-[#6b707d] dark:border-[#2e313a]">
-                <div>• 选中面板可调 256 级直方图窗、Crameri 色表与拆通道</div>
-                <div>• 按 R 拉线或点击「吸附」一键测旧标尺</div>
-                <div>• 顶栏切 HiLo 实时查看 0 欠曝（蓝）与 255 过曝（红）</div>
-                <div>• 「质检」内置本地 8 姿态防误贴重复查重</div>
-              </div>
-            </SectionBlock>
+            <div className="p-6 text-center text-[11.5px] leading-relaxed text-[#7c8290]">
+              点击画布中的任意面板、放大框或矢量标注，即可在此精确调节物理标尺、直方图与色表。
+            </div>
           )
         ) : tab === 'style' ? (
           <>
             <SectionBlock
-              title="面板标号（锁定印刷磅值）"
+              title="面板标号样式"
               action={
                 <Segmented
                   value={labelConfig.enabled ? 'on' : 'off'}
@@ -876,7 +989,7 @@ export function RightPanel({
                 />
               }
             >
-              <Field label="样式">
+              <Field label="编号格式">
                 <Segmented
                   value={labelConfig.style}
                   onChange={(v) => onLabelConfigChange({ style: v })}
@@ -888,65 +1001,69 @@ export function RightPanel({
                   ]}
                 />
               </Field>
+              <Field label="标号位置">
+                <Segmented
+                  value={labelConfig.anchor}
+                  onChange={(v) => onLabelConfigChange({ anchor: v })}
+                  options={[
+                    { value: 'inside-tl', label: '内左上' },
+                    { value: 'outside', label: '外左上' },
+                    { value: 'inside-bl', label: '内左下' },
+                  ]}
+                />
+              </Field>
               <Field label="字体">
                 <Select
-                  className="w-[144px]"
                   value={labelConfig.font}
                   onChange={(v) => onLabelConfigChange({ font: v })}
+                  className="w-[144px]"
                   options={LABEL_FONT_OPTIONS.map((f) => ({ value: f, label: f }))}
                 />
               </Field>
-              <Field label="物理字号">
+              <Field label="字号 / 粗体">
                 <NumberInput
                   value={labelConfig.sizePt}
                   min={5}
-                  max={14}
+                  max={24}
                   step={0.5}
                   suffix="pt"
-                  className="w-[74px]"
+                  className="w-[78px]"
                   onChange={(v) => onLabelConfigChange({ sizePt: v })}
                 />
                 <button
                   type="button"
-                  className={`fs-btn h-[26px] px-2 font-bold ${labelConfig.bold ? 'border-[#2563eb] text-[#2563eb]' : ''}`}
+                  className={`fs-btn h-[28px] px-2.5 text-[11px] ${
+                    labelConfig.bold
+                      ? 'bg-[#14161c] text-white dark:bg-white/[0.14] dark:text-white'
+                      : ''
+                  }`}
                   onClick={() => onLabelConfigChange({ bold: !labelConfig.bold })}
                 >
                   B
                 </button>
               </Field>
-              <Field label="锚点">
-                <Segmented
-                  value={labelConfig.anchor}
-                  onChange={(v) => onLabelConfigChange({ anchor: v })}
-                  options={[
-                    { value: 'inside-tl', label: '左上内' },
-                    { value: 'outside', label: '左上外' },
-                    { value: 'inside-bl', label: '左下内' },
-                  ]}
-                />
-              </Field>
-              <Field label="衬底">
+              <Field label="底衬">
                 <Segmented
                   value={labelConfig.backdrop}
                   onChange={(v) => onLabelConfigChange({ backdrop: v })}
                   options={[
-                    { value: 'white', label: '白' },
-                    { value: 'black', label: '黑' },
-                    { value: 'none', label: '无' },
+                    { value: 'white', label: '白底' },
+                    { value: 'black', label: '黑底' },
+                    { value: 'none', label: '透明' },
                   ]}
                 />
               </Field>
-              <Field label="颜色">
-                <div className="flex items-center gap-1">
-                  {['#111111', '#ffffff', '#2563eb', '#e11d48'].map((c) => (
+              <Field label="文字色">
+                <div className="flex items-center gap-1.5">
+                  {['#111111', '#ffffff', '#1d4ed8'].map((c) => (
                     <button
                       key={c}
                       type="button"
                       onClick={() => onLabelConfigChange({ color: c })}
-                      className={`h-[18px] w-[18px] rounded-[3px] border ${
+                      className={`h-[20px] w-[20px] rounded-[5px] ring-1 ring-inset ${
                         labelConfig.color.toLowerCase() === c
-                          ? 'border-[#2563eb] ring-1 ring-[#2563eb]'
-                          : 'border-[#cfd2d9] dark:border-[#3c404c]'
+                          ? 'ring-2 ring-[#2563eb] ring-offset-1 dark:ring-[#3b82f6] dark:ring-offset-[#131519]'
+                          : 'ring-black/15 dark:ring-white/20'
                       }`}
                       style={{ background: c }}
                     />
@@ -987,46 +1104,54 @@ export function RightPanel({
                   max={1.5}
                   step={0.05}
                   suffix="mm"
-                  className="w-[74px]"
+                  className="w-[78px]"
                   onChange={(v) => onScaleBarConfigChange({ thicknessMM: v })}
                 />
                 <button
                   type="button"
-                  className={`fs-btn h-[26px] px-2 text-[11px] ${scaleBarConfig.outline ? 'border-[#2563eb] text-[#2563eb]' : ''}`}
+                  className={`fs-btn h-[28px] px-2.5 text-[11px] ${
+                    scaleBarConfig.outline
+                      ? 'bg-[#14161c] text-white dark:bg-white/[0.14] dark:text-white'
+                      : ''
+                  }`}
                   onClick={() => onScaleBarConfigChange({ outline: !scaleBarConfig.outline })}
                 >
                   描边
                 </button>
               </Field>
-              <Field label="字号 / 文字">
+              <Field label="字号 / 数值">
                 <NumberInput
                   value={scaleBarConfig.fontPt}
-                  min={5.5}
-                  max={12}
+                  min={5}
+                  max={16}
                   step={0.5}
                   suffix="pt"
-                  className="w-[74px]"
+                  className="w-[78px]"
                   onChange={(v) => onScaleBarConfigChange({ fontPt: v })}
                 />
                 <button
                   type="button"
-                  className={`fs-btn h-[26px] px-2 text-[11px] ${scaleBarConfig.showLabel ? 'border-[#2563eb] text-[#2563eb]' : ''}`}
+                  className={`fs-btn h-[28px] px-2.5 text-[11px] ${
+                    scaleBarConfig.showLabel
+                      ? 'bg-[#14161c] text-white dark:bg-white/[0.14] dark:text-white'
+                      : ''
+                  }`}
                   onClick={() => onScaleBarConfigChange({ showLabel: !scaleBarConfig.showLabel })}
                 >
                   文字
                 </button>
               </Field>
               <Field label="颜色">
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   {['#ffffff', '#111111', '#f59e0b', '#06b6d4'].map((c) => (
                     <button
                       key={c}
                       type="button"
                       onClick={() => onScaleBarConfigChange({ color: c })}
-                      className={`h-[18px] w-[18px] rounded-[3px] border ${
+                      className={`h-[20px] w-[20px] rounded-[5px] ring-1 ring-inset ${
                         scaleBarConfig.color.toLowerCase() === c
-                          ? 'border-[#2563eb] ring-1 ring-[#2563eb]'
-                          : 'border-[#cfd2d9] dark:border-[#3c404c]'
+                          ? 'ring-2 ring-[#2563eb] ring-offset-1 dark:ring-[#3b82f6] dark:ring-offset-[#131519]'
+                          : 'ring-black/15 dark:ring-white/20'
                       }`}
                       style={{ background: c }}
                     />
@@ -1051,40 +1176,40 @@ export function RightPanel({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  className="fs-btn h-[24px] flex-1 text-[10.5px]"
+                  className="fs-btn h-[26px] flex-1 text-[10.5px]"
                   onClick={() => handleGenerateDoc('en')}
                 >
                   生成英文 ({docMode === 'legend' ? 'Legend' : 'Methods'})
                 </button>
                 <button
                   type="button"
-                  className="fs-btn h-[24px] flex-1 text-[10.5px]"
+                  className="fs-btn h-[26px] flex-1 text-[10.5px]"
                   onClick={() => handleGenerateDoc('zh')}
                 >
                   生成中文
                 </button>
               </div>
               <textarea
-                rows={4}
+                rows={5}
                 value={activeDocText}
                 onChange={(e) =>
                   docMode === 'legend' ? onLegendChange(e.target.value) : setMethodsText(e.target.value)
                 }
                 placeholder={
                   docMode === 'legend'
-                    ? '点击上方按钮自动生成含面板标号、标尺长度与放大倍率的规范图注…'
-                    : '一键生成符合 Nature / Science QUAREP-LiMi 要求的图像伦理与线性处理披露段…'
+                    ? '点击上方按钮，依据当前面板、标尺与放大倍数自动生成期刊规范 Figure Legend…'
+                    : '点击上方按钮，自动生成符合 QUAREP-LiMi 2023 规范的 Methods 图像处理与伦理披露声明…'
                 }
-                className="w-full resize-y rounded-[4px] border border-[#cfd2d9] bg-white p-2 text-[11px] leading-relaxed text-[#22242a] outline-none focus:border-[#2563eb] dark:border-[#353944] dark:bg-[#17191e] dark:text-[#e2e5ec]"
+                className="w-full resize-none rounded-[7px] bg-[#f1f2f5] p-2.5 text-[11px] leading-relaxed text-[#1c1f28] outline-none focus:bg-white focus:ring-1 focus:ring-[#2563eb] dark:bg-[#1a1d24] dark:text-[#dce0e8] dark:focus:bg-[#15181f] dark:focus:ring-[#3b82f6]"
               />
               <button
                 type="button"
                 disabled={!activeDocText.trim()}
-                className="fs-btn w-full"
                 onClick={() => void handleCopyDoc()}
+                className="fs-btn h-[26px] w-full text-[11px]"
               >
-                {copied ? <Check size={12} /> : <Copy size={12} />}
-                {copied ? '已复制到剪贴板' : '复制段落文本'}
+                {copied ? <Check size={12} className="text-[#15803d] dark:text-[#4ade80]" /> : <Copy size={12} />}
+                {copied ? '已复制到剪贴板' : docMode === 'legend' ? '复制图注' : '复制 Methods 披露'}
               </button>
             </SectionBlock>
           </>
@@ -1093,31 +1218,37 @@ export function RightPanel({
             <SectionBlock
               title="8 维投稿与学术诚信体检"
               action={
-                <span className="text-[10.5px] tabular-nums text-[#6b707d]">
+                <span className="rounded-[4px] bg-[#f1f2f5] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#525763] dark:bg-white/[0.06] dark:text-[#969dad]">
                   {quality.errorCount} 错 · {quality.warnCount} 警 · {quality.passCount} 过
                 </span>
               }
             >
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {quality.items.map((item) => (
                   <div
                     key={item.id}
-                    className="rounded-[4px] border border-[#d8dae0] bg-white px-2.5 py-2 dark:border-[#2f333c] dark:bg-[#23262d]"
+                    className={`rounded-[8px] p-2.5 ${
+                      item.severity === 'error'
+                        ? 'bg-[#dc2626]/[0.07] ring-1 ring-inset ring-[#dc2626]/25 dark:bg-[#ef4444]/[0.1] dark:ring-[#ef4444]/30'
+                        : item.severity === 'warn'
+                          ? 'bg-[#d97706]/[0.07] ring-1 ring-inset ring-[#d97706]/20 dark:bg-[#f59e0b]/[0.08] dark:ring-[#f59e0b]/25'
+                          : 'bg-[#f1f2f5] dark:bg-[#1a1d24] dark:ring-1 dark:ring-inset dark:ring-white/[0.05]'
+                    }`}
                   >
                     <div className="flex items-start gap-2">
-                      <span className="mt-[2px]">{severityIcon(item.severity)}</span>
+                      {severityIcon(item.severity)}
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11.5px] font-medium text-[#18191d] dark:text-[#eceef2]">
+                        <div className="text-[11.5px] font-semibold leading-snug text-[#14161c] dark:text-[#eef0f4]">
                           {item.title}
                         </div>
-                        <div className="mt-0.5 text-[10.5px] leading-relaxed text-[#6b707d] dark:text-[#969ba8]">
+                        <div className="mt-1 text-[10.5px] leading-relaxed text-[#5e6472] dark:text-[#8e95a6]">
                           {item.detail}
                         </div>
                         {item.action ? (
                           <button
                             type="button"
-                            className="fs-btn fs-btn-primary mt-1.5 h-[24px] px-2 text-[10.5px]"
                             onClick={() => onQualityAction(item.action!)}
+                            className="fs-btn fs-btn-accent mt-2 h-[25px] rounded-[5px] px-2.5 text-[10.5px]"
                           >
                             {item.action.label}
                           </button>
@@ -1129,14 +1260,13 @@ export function RightPanel({
               </div>
             </SectionBlock>
 
-            <SectionBlock title="前沿论文与开源方法依据">
-              <div className="space-y-1 text-[10.5px] leading-relaxed text-[#6b707d] dark:text-[#969ba8]">
-                <div>• ASM / Proofig / Imagetwin (2023–2025) 投稿前重复与重叠自查</div>
-                <div>• Schmied, Jambor et al. (2023) Nature Methods QUAREP-LiMi 清单</div>
-                <div>• Crameri et al. (2020) Nature Communications 感知均匀色表</div>
-                <div>• Jambor et al. (2021) PLOS Biology 拆通道与色盲无障碍规范</div>
-                <div>• Mazo (2021) QuickFigures · EasyFigAssembler (ACS 2026) · OMERO.figure</div>
-              </div>
+            <SectionBlock title="遵循的学术规范">
+              <ul className="space-y-1 text-[10.5px] leading-relaxed text-[#646975] dark:text-[#808798]">
+                <li>• ASM / Proofig / Imagetwin (2023–2025) 误贴查重</li>
+                <li>• QUAREP-LiMi (*Nature Methods* 2023) 图像伦理</li>
+                <li>• Crameri (*Nature Commun.* 2020) 感知均匀色表</li>
+                <li>• Jambor (*PLOS Biology* 2021) 拆通道与色盲规范</li>
+              </ul>
             </SectionBlock>
           </>
         )}

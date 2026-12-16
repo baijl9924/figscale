@@ -1,22 +1,74 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { ChevronDown } from 'lucide-react'
 
 export function SectionBlock({
   title,
   action,
+  collapsible = false,
+  defaultOpen = true,
   children,
 }: {
   title: string
   action?: ReactNode
+  collapsible?: boolean
+  defaultOpen?: boolean
   children: ReactNode
 }) {
+  const [open, setOpen] = useState(defaultOpen)
+  const visible = collapsible ? open : true
+
   return (
-    <section className="border-b border-[#d4d6dc] px-3 py-2.5 dark:border-[#2e313a]">
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <h3 className="text-[11.5px] font-semibold text-[#22242a] dark:text-[#e2e5ec]">{title}</h3>
+    <section className="border-b border-[#eceef2] px-3.5 py-3 dark:border-white/[0.06]">
+      <div className="flex items-center justify-between gap-2">
+        {collapsible ? (
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            className="flex items-center gap-1.5 text-left text-[11.5px] font-semibold tracking-[-0.01em] text-[#1c1f28] transition-colors hover:text-[#1d5fe0] dark:text-[#e6e9f0] dark:hover:text-white"
+          >
+            <ChevronDown
+              size={12}
+              className={`text-[#808694] transition-transform duration-150 ${open ? '' : '-rotate-90'}`}
+            />
+            <span>{title}</span>
+          </button>
+        ) : (
+          <h3 className="text-[11.5px] font-semibold tracking-[-0.01em] text-[#1c1f28] dark:text-[#e6e9f0]">
+            {title}
+          </h3>
+        )}
         {action}
       </div>
-      <div className="space-y-1">{children}</div>
+      {visible ? <div className="mt-2.5 space-y-1.5">{children}</div> : null}
     </section>
+  )
+}
+
+export function MetricTile({
+  label,
+  value,
+  tone = 'default',
+}: {
+  label: string
+  value: string
+  tone?: 'default' | 'ok' | 'warn' | 'error'
+}) {
+  const toneClass =
+    tone === 'ok'
+      ? 'text-[#15803d] dark:text-[#4ade80]'
+      : tone === 'warn'
+        ? 'text-[#b45309] dark:text-[#fbbf24]'
+        : tone === 'error'
+          ? 'text-[#dc2626] dark:text-[#f87171]'
+          : 'text-[#14161c] dark:text-[#f2f4f8]'
+
+  return (
+    <div className="rounded-[7px] bg-[#f1f2f5] px-2.5 py-2 dark:bg-[#1a1d24] dark:ring-1 dark:ring-inset dark:ring-white/[0.05]">
+      <div className="text-[10px] font-medium text-[#707584] dark:text-[#7e8698]">{label}</div>
+      <div className={`mt-0.5 truncate text-[12.5px] font-semibold tabular-nums ${toneClass}`}>
+        {value}
+      </div>
+    </div>
   )
 }
 
@@ -47,10 +99,14 @@ export function NumberInput({
   className?: string
 }) {
   return (
-    <div className={`flex items-center gap-1 ${className ?? 'w-[86px]'}`}>
+    <div
+      className={`flex h-[28px] items-center rounded-[6px] bg-[#f1f2f5] pr-2 transition-colors focus-within:bg-white focus-within:ring-1 focus-within:ring-[#2563eb] hover:bg-[#e8eaef] dark:bg-[#1a1d24] dark:hover:bg-[#21252f] dark:focus-within:bg-[#15181f] dark:focus-within:ring-[#3b82f6] ${
+        className ?? 'w-[92px]'
+      }`}
+    >
       <input
         type="number"
-        className="fs-input"
+        className="h-full w-full bg-transparent px-2 text-right text-[11.5px] font-medium tabular-nums text-[#14161c] outline-none dark:text-[#eef0f4]"
         value={Number.isFinite(value) ? value : 0}
         min={min}
         max={max}
@@ -61,7 +117,11 @@ export function NumberInput({
           onChange(Math.min(max, Math.max(min, next)))
         }}
       />
-      {suffix ? <span className="shrink-0 text-[10.5px] text-[#787d8a]">{suffix}</span> : null}
+      {suffix ? (
+        <span className="shrink-0 select-none text-[10px] font-medium text-[#808694] dark:text-[#6f7787]">
+          {suffix}
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -145,7 +205,9 @@ export function Readout({ label, value }: { label: string; value: string }) {
   return (
     <div className="fs-field">
       <span className="fs-label">{label}</span>
-      <span className="text-[11.5px] tabular-nums text-[#22242a] dark:text-[#e2e5ec]">{value}</span>
+      <span className="text-[11.5px] font-medium tabular-nums text-[#1c1f28] dark:text-[#e2e5ec]">
+        {value}
+      </span>
     </div>
   )
 }
@@ -162,23 +224,23 @@ export function Stepper({
   onChange: (next: number) => void
 }) {
   return (
-    <div className="inline-flex items-center overflow-hidden rounded-[4px] border border-[#cfd2d9] bg-white dark:border-[#353944] dark:bg-[#17191e]">
+    <div className="inline-flex h-[28px] items-center overflow-hidden rounded-[6px] bg-[#f1f2f5] dark:bg-[#1a1d24] dark:ring-1 dark:ring-inset dark:ring-white/[0.05]">
       <button
         type="button"
         disabled={value <= min}
         onClick={() => onChange(Math.max(min, value - 1))}
-        className="h-[24px] w-[22px] text-[12px] text-[#5c606c] hover:bg-[#f0f1f4] disabled:opacity-35 dark:text-[#969ba8] dark:hover:bg-[#2a2e37]"
+        className="h-full w-[24px] text-[12px] text-[#5e6472] transition-colors hover:bg-[#e4e6ec] disabled:opacity-35 dark:text-[#8c93a3] dark:hover:bg-white/[0.07]"
       >
         −
       </button>
-      <span className="min-w-[22px] text-center text-[11.5px] font-medium tabular-nums text-[#18191d] dark:text-[#eceef2]">
+      <span className="min-w-[24px] text-center text-[11.5px] font-semibold tabular-nums text-[#14161c] dark:text-[#eef0f4]">
         {value}
       </span>
       <button
         type="button"
         disabled={value >= max}
         onClick={() => onChange(Math.min(max, value + 1))}
-        className="h-[24px] w-[22px] text-[12px] text-[#5c606c] hover:bg-[#f0f1f4] disabled:opacity-35 dark:text-[#969ba8] dark:hover:bg-[#2a2e37]"
+        className="h-full w-[24px] text-[12px] text-[#5e6472] transition-colors hover:bg-[#e4e6ec] disabled:opacity-35 dark:text-[#8c93a3] dark:hover:bg-white/[0.07]"
       >
         +
       </button>
