@@ -1,24 +1,25 @@
 import { useEffect, useRef } from 'react'
-import type { FigureItem, InsetBox, MmRect, PanelSlot } from '../types'
+import type { FigureItem, InsetBox, MmRect, PanelSlot, ScaleBarConfig } from '../types'
 import { clamp, mmToPx } from '../lib/geometry'
 import {
   connectorPairs,
   drawInsetContent,
   insetHeightMM,
+  insetMiniScaleBar,
   roiPaperMM,
   type InsetMapContext,
 } from '../lib/inset'
+import { drawScaleBar } from '../lib/scalebar'
 
 /**
- * 局部放大连线框（Inset Zoom）叠加层。
- * 在整块印刷画布上绘制：源面板中的 ROI 选区、连接折线、以及放大框内容与边框。
- * 放大框高度锁定 ROI 源图比例，绝不拉伸变形。
+ * 局部放大连线框叠加层（修复旧版取消选中后源图 ROI 框消失的问题，并新增自动换算微缩标尺）。
  */
 export function InsetLayer({
   rects,
   panels,
   figureMap,
   insets,
+  scaleBarConfig,
   paperW,
   paperH,
   selectedInsetId,
@@ -27,6 +28,7 @@ export function InsetLayer({
   panels: PanelSlot[]
   figureMap: Map<string, FigureItem>
   insets: InsetBox[]
+  scaleBarConfig: ScaleBarConfig
   paperW: number
   paperH: number
   selectedInsetId: string | null
@@ -36,7 +38,7 @@ export function InsetLayer({
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
-    const ss = clamp(2600 / Math.max(1, Math.max(paperW, paperH)), 1.5, 3)
+    const ss = clamp(2400 / Math.max(1, Math.max(paperW, paperH)), 1.5, 3)
     const bw = Math.max(2, Math.round(paperW * ss))
     const bh = Math.max(2, Math.round(paperH * ss))
     if (canvas.width !== bw) canvas.width = bw
@@ -70,18 +72,26 @@ export function InsetLayer({
         figure,
         fit: panel.fit,
         viewport: panel.viewport,
+        adjustments: panel.adjustments,
       }
       const roiRect = roiPaperMM(map, inset.roi)
-      const hMM = insetHeightMM(inset, figure)
+      const hMM = insetHeightMM(inset, figure, panel.adjustments)
       const box: MmRect = { x: inset.xMM, y: inset.yMM, w: inset.wMM, h: hMM }
       const selected = inset.id === selectedInsetId
 
-      // 连接折线
+      // 1) 源图 ROI 选框：无论是否选中，始终清晰绘制（彻底修复旧版缺失问题）
+      strokeMmRect(
+        roiRect,
+        inset.color,
+        selected ? Math.max(0.32, inset.borderMM * 1.1) : Math.max(0.24, inset.borderMM * 0.85),
+      )
+
+      // 2) 连接折线
       if (inset.connect) {
         ctx.save()
         ctx.strokeStyle = inset.color
-        ctx.lineWidth = Math.max(1, px(Math.max(0.18, inset.borderMM * 0.6)))
-        ctx.globalAlpha = selected ? 0.95 : 0.8
+        ctx.lineWidth = Math.max(1, px(Math.max(0.2, inset.borderMM * 0.65)))
+        ctx.globalAlpha = selected ? 0.95 : 0.85
         for (const [a, b] of connectorPairs(roiRect, box)) {
           ctx.beginPath()
           ctx.moveTo(px(a.x), px(a.y))
@@ -91,7 +101,7 @@ export function InsetLayer({
         ctx.restore()
       }
 
-      // 放大框内容 + 白底（防止空面板透出底板）
+      // 3) 放大框图像内容
       const bx = px(box.x)
       const by = px(box.y)
       const bwBox = px(box.w)
@@ -100,31 +110,24 @@ export function InsetLayer({
       ctx.fillStyle = '#ffffff'
       ctx.fillRect(bx, by, bwBox, bhBox)
       ctx.translate(bx, by)
-      drawInsetContent(ctx, figure, inset.roi, bwBox, bhBox)
+      drawInsetContent(ctx, figure, inset.roi, bwBox, bhBox, panel.adjustments)
       ctx.restore()
 
-      // 放大框边框
-      strokeMmRect(box, inset.color, selected ? inset.borderMM * 1.6 : inset.borderMM)
-      if (selected) {
-        strokeMmRect(
-          { x: box.x - 0.5, y: box.y - 0.5, w: box.w + 1, h: box.h + 1 },
-          inset.color,
-          0.2,
-          [1.2, 0.8],
-        )
+      // 4) 放大框微缩物理标尺
+      const mini = insetMiniScaleBar(inset, figure, panel.adjustments)
+      if (mini && scaleBarConfig.enabled) {
+        drawScaleBar(ctx, mini.lengthUM, mini.barMM, box, scaleBarConfig, ss, true)
       }
 
-      // ROI 选区（仅当该放大框被选中时高亮显示，避免画面杂乱）
-      if (selected) {
-        strokeMmRect(roiRect, inset.color, Math.max(0.22, inset.borderMM * 0.7))
-      }
+      // 5) 放大框边框
+      strokeMmRect(box, inset.color, selected ? inset.borderMM * 1.45 : inset.borderMM)
     }
-  }, [rects, panels, figureMap, insets, paperW, paperH, selectedInsetId])
+  }, [rects, panels, figureMap, insets, scaleBarConfig, paperW, paperH, selectedInsetId])
 
   return (
     <canvas
       ref={ref}
-      className="pointer-events-none absolute inset-0 z-[26] h-full w-full"
+      className="pointer-events-none absolute inset-0 z-[25] h-full w-full"
       style={{ width: '100%', height: '100%' }}
     />
   )

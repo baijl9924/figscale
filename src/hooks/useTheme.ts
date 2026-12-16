@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 
 export type ThemeMode = 'light' | 'dark'
 
-const STORAGE_KEY = 'figscale.theme'
+const STORAGE_KEY = 'figscale.theme.v3'
 
 function readInitialTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'light'
+  if (typeof window === 'undefined') return 'dark'
   const saved = window.localStorage.getItem(STORAGE_KEY)
   if (saved === 'light' || saved === 'dark') return saved
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  // 光学暗房默认深色模式：显微/电镜/荧光高反差影像在深色暗房中层次与标尺辨识度最佳，支持随时一键切换浅色制图台
+  return 'dark'
 }
 
 export function useTheme(): { theme: ThemeMode; toggleTheme: () => void } {

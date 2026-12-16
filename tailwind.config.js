@@ -6,36 +6,44 @@ export default {
     extend: {
       fontFamily: {
         sans: [
-          'Inter',
-          'ui-sans-serif',
+          '"IBM Plex Sans"',
+          '"HarmonyOS Sans SC"',
+          '"MiSans"',
+          '"PingFang SC"',
+          '"Noto Sans CJK SC"',
+          '"Hiragino Sans GB"',
+          '"Microsoft YaHei UI"',
           'system-ui',
-          '-apple-system',
-          'Segoe UI',
-          'Roboto',
-          'Microsoft YaHei',
           'sans-serif',
         ],
-        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
+        mono: [
+          '"JetBrains Mono"',
+          'ui-monospace',
+          'SFMono-Regular',
+          'Menlo',
+          'Consolas',
+          'monospace',
+        ],
       },
       fontSize: {
-        '2xs': ['10px', '14px'],
-        '3xs': ['9px', '12px'],
+        '2xs': ['11px', '15px'],
+        '3xs': ['10.5px', '14px'],
       },
       boxShadow: {
         paper:
-          '0 18px 40px -12px rgba(15,23,42,0.30), 0 4px 10px -4px rgba(15,23,42,0.20)',
-        chip: '0 1px 2px 0 rgba(15,23,42,0.08)',
+          '0 24px 56px -12px rgba(0, 0, 0, 0.42), 0 6px 16px -4px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(15, 18, 28, 0.08)',
+        popover:
+          '0 20px 44px -10px rgba(0, 0, 0, 0.42), 0 4px 10px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+        dock: '0 6px 20px -4px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.06)',
       },
       keyframes: {
-        'fade-in': { from: { opacity: '0' }, to: { opacity: '1' } },
-        'pulse-dot': {
-          '0%, 100%': { opacity: '1', transform: 'scale(1)' },
-          '50%': { opacity: '0.45', transform: 'scale(0.82)' },
+        'fade-in': {
+          from: { opacity: '0', transform: 'translateY(3px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
         },
       },
       animation: {
-        'fade-in': 'fade-in .16s ease-out',
-        'pulse-dot': 'pulse-dot 2.2s ease-in-out infinite',
+        'fade-in': 'fade-in 0.14s cubic-bezier(0.16, 1, 0.3, 1)',
       },
     },
   },

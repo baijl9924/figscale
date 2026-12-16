@@ -1,6 +1,5 @@
 import { createCanvas, ctx2d } from '../canvas'
 
-/** 确定性伪随机（mulberry32），保证每次生成的样本一致 */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0
   return function rand(): number {
@@ -24,7 +23,6 @@ export function makeNoiseGrid(rng: () => number, gw: number, gh: number): NoiseG
   return { g, gw, gh }
 }
 
-/** 双线性 + smoothstep 采样 value noise，u/v 取 [0,1] */
 export function sampleNoise(grid: NoiseGrid, u: number, v: number): number {
   const x = Math.min(Math.max(u, 0), 1) * (grid.gw - 1)
   const y = Math.min(Math.max(v, 0), 1) * (grid.gh - 1)
@@ -60,7 +58,6 @@ export function createSurface(w: number, h: number, fill?: string): Surface {
   return { canvas, ctx }
 }
 
-/** 胶片颗粒 / 传感器噪声叠加 */
 export function addGrain(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -79,7 +76,6 @@ export function addGrain(
   ctx.putImageData(img, 0, 0)
 }
 
-/** 暗角 */
 export function addVignette(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -101,17 +97,11 @@ export function addVignette(
 }
 
 export interface InstrumentStripOptions {
-  /** 仪器信息栏文字行 */
   lines: string[]
+  /** 仪器原始自带参考标尺（位于底部黑条右侧，既可用于工具 R 拉线校准体验，也可一键裁切底部黑条移除） */
+  bakedScaleBar?: { px: number; label: string }
 }
 
-/**
- * 电镜常见的底部黑色仪器信息栏。
- *
- * 这里只绘制仪器元数据文字，刻意不烧录标尺：
- * 图像内所有标尺都由应用统一的「物理标尺」按真实校准绘制，
- * 避免演示图同时出现「烧录标尺 + 应用标尺」的双标尺。
- */
 export function drawInstrumentStrip(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -126,20 +116,33 @@ export function drawInstrumentStrip(
   ctx.fillRect(0, top, w, barH)
 
   const padX = Math.round(w * 0.022)
-  const fs = Math.round(h * 0.0192)
-  const lineH = Math.round(fs * 1.5)
+  const fs = Math.round(h * 0.019)
+  const lineH = Math.round(fs * 1.48)
   const startY = top + (barH - (options.lines.length - 1) * lineH) / 2 + fs * 0.35
   ctx.font = `${fs}px ui-monospace, Consolas, "Courier New", monospace`
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
-  ctx.fillStyle = 'rgba(255,255,255,0.94)'
+  ctx.fillStyle = 'rgba(255,255,255,0.9)'
   options.lines.forEach((line, i) => {
     ctx.fillText(line, padX, Math.round(startY + i * lineH))
   })
+
+  if (options.bakedScaleBar) {
+    const bw = options.bakedScaleBar.px
+    const rx = w - padX - bw
+    const ry = top + Math.round(barH * 0.62)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(rx, ry, bw, 5)
+    ctx.fillRect(rx, ry - 4, 2, 13)
+    ctx.fillRect(rx + bw - 2, ry - 4, 2, 13)
+    ctx.textAlign = 'center'
+    ctx.font = `600 ${Math.round(fs * 1.05)}px ui-monospace, Consolas, monospace`
+    ctx.fillText(options.bakedScaleBar.label, rx + bw / 2, ry - 9)
+  }
+
   ctx.restore()
 }
 
-/** 起伏不平的椭圆路径，用于模拟细胞核 / 腺体轮廓 */
 export function wobblyEllipse(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -170,7 +173,6 @@ export function wobblyEllipse(
   ctx.closePath()
 }
 
-/** 生成一张「细胞核」贴片 */
 export function drawNucleus(
   ctx: CanvasRenderingContext2D,
   cx: number,

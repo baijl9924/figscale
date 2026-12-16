@@ -1,7 +1,7 @@
 {
-  "name": "temp_20261215_02",
+  "name": "figscale",
   "private": true,
-  "version": "0.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.92.0",
     "react": "^19.3.1",
