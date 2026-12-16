@@ -28,8 +28,8 @@ export function HistogramControl({
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const W = 264
-    const H = 64
+    const W = 340
+    const H = 66
     const dpr = window.devicePixelRatio || 1
     canvas.width = Math.round(W * dpr)
     canvas.height = Math.round(H * dpr)

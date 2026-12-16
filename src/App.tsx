@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Loader2, Plus, X } from 'lucide-react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { AlertTriangle, Loader2, PanelLeft, PanelRight, Plus, X } from 'lucide-react'
 import { CanvasStage } from './components/CanvasStage'
 import { LeftPanel } from './components/LeftPanel'
 import { RightPanel } from './components/RightPanel'
@@ -67,6 +68,102 @@ import {
 } from './types'
 
 const MAX_HISTORY = 40
+
+const LEFT_DEFAULT_W = 256
+const LEFT_MIN_W = 210
+const LEFT_MAX_W = 400
+const RIGHT_DEFAULT_W = 304
+const RIGHT_MIN_W = 268
+const RIGHT_MAX_W = 460
+const SIDEBAR_STORAGE_KEY = 'figscale.sidebar.widths.v1'
+
+interface SidebarPrefs {
+  leftW: number
+  rightW: number
+  leftOpen: boolean
+  rightOpen: boolean
+}
+
+function readSidebarPrefs(): SidebarPrefs {
+  const fallback: SidebarPrefs = {
+    leftW: LEFT_DEFAULT_W,
+    rightW: RIGHT_DEFAULT_W,
+    leftOpen: true,
+    rightOpen: true,
+  }
+  if (typeof window === 'undefined') return fallback
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_STORAGE_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<SidebarPrefs>
+    return {
+      leftW: clamp(Number(parsed.leftW) || LEFT_DEFAULT_W, LEFT_MIN_W, LEFT_MAX_W),
+      rightW: clamp(Number(parsed.rightW) || RIGHT_DEFAULT_W, RIGHT_MIN_W, RIGHT_MAX_W),
+      leftOpen: parsed.leftOpen !== false,
+      rightOpen: parsed.rightOpen !== false,
+    }
+  } catch {
+    return fallback
+  }
+}
+
+/** 精工侧栏可拖拽调整分割条（支持拖拽改宽、双击恢复默认宽度、悬停蓝线指示） */
+function SidebarResizer({
+  side,
+  onResize,
+  onReset,
+}: {
+  side: 'left' | 'right'
+  onResize: (deltaX: number) => void
+  onReset: () => void
+}) {
+  const [dragging, setDragging] = useState(false)
+  const lastXRef = useRef<number | null>(null)
+
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    lastXRef.current = e.clientX
+    setDragging(true)
+  }
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (lastXRef.current === null) return
+    const dx = e.clientX - lastXRef.current
+    lastXRef.current = e.clientX
+    if (dx !== 0) onResize(side === 'left' ? dx : -dx)
+  }
+
+  const stopDrag = () => {
+    lastXRef.current = null
+    setDragging(false)
+  }
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={side === 'left' ? '拖动调整左侧栏宽度' : '拖动调整右侧栏宽度'}
+      title="左右拖动调整面板宽度（双击恢复默认宽度）"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={stopDrag}
+      onPointerCancel={stopDrag}
+      onDoubleClick={onReset}
+      className="group relative z-30 -mx-[4px] w-[8px] shrink-0 cursor-col-resize select-none"
+      style={{ touchAction: 'none' }}
+    >
+      <div
+        className={`mx-auto h-full w-[2px] transition-opacity duration-150 ${
+          dragging
+            ? 'bg-[#3b82f6] opacity-100'
+            : 'bg-[#3b82f6]/80 opacity-0 group-hover:opacity-100'
+        }`}
+      />
+    </div>
+  )
+}
 
 const LUT_SYNC_KEYS: Array<keyof PanelAdjustments> = [
   'minVal',
@@ -163,6 +260,37 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [fileDragOver, setFileDragOver] = useState(false)
+
+  // 左右侧栏宽度与展开状态（支持拖拽改宽、双击复位、一键折叠并持久化）
+  const [sidebar, setSidebar] = useState<SidebarPrefs>(readSidebarPrefs)
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, JSON.stringify(sidebar))
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [sidebar])
+
+  const resizeLeft = useCallback((delta: number) => {
+    setSidebar((prev) => {
+      const maxAllowed = Math.min(
+        LEFT_MAX_W,
+        Math.max(LEFT_MIN_W, window.innerWidth - (prev.rightOpen ? prev.rightW : 0) - 360),
+      )
+      return { ...prev, leftW: clamp(prev.leftW + delta, LEFT_MIN_W, maxAllowed) }
+    })
+  }, [])
+
+  const resizeRight = useCallback((delta: number) => {
+    setSidebar((prev) => {
+      const maxAllowed = Math.min(
+        RIGHT_MAX_W,
+        Math.max(RIGHT_MIN_W, window.innerWidth - (prev.leftOpen ? prev.leftW : 0) - 360),
+      )
+      return { ...prev, rightW: clamp(prev.rightW + delta, RIGHT_MIN_W, maxAllowed) }
+    })
+  }, [])
 
   // 当前激活图版
   const activeSheet = useMemo(
@@ -1270,29 +1398,52 @@ export default function App() {
       />
 
       <div className="flex min-h-0 flex-1">
-        <LeftPanel
-          figures={figures}
-          armedFigureId={armedFigureId}
-          layout={layout}
-          panelCount={panels.length}
-          busy={busy !== null}
-          activeSceneId={activeSceneId}
-          onLoadScene={(id) => void handleLoadScene(id)}
-          onImportFiles={(files) => void handleImportFiles(files)}
-          onArmFigure={setArmedFigureId}
-          onRemoveFigure={handleRemoveFigure}
-          onClearAll={handleClearAll}
-          onApplyTemplate={handleApplyTemplate}
-          onSmartLayout={handleSmartLayout}
-          onAddPanel={handleAddPanel}
-          onLayoutChange={handleLayoutChange}
-          onGridChange={handleGridChange}
-        />
+        {sidebar.leftOpen ? (
+          <>
+            <LeftPanel
+              width={sidebar.leftW}
+              figures={figures}
+              armedFigureId={armedFigureId}
+              layout={layout}
+              panelCount={panels.length}
+              busy={busy !== null}
+              activeSceneId={activeSceneId}
+              onLoadScene={(id) => void handleLoadScene(id)}
+              onImportFiles={(files) => void handleImportFiles(files)}
+              onArmFigure={setArmedFigureId}
+              onRemoveFigure={handleRemoveFigure}
+              onClearAll={handleClearAll}
+              onApplyTemplate={handleApplyTemplate}
+              onSmartLayout={handleSmartLayout}
+              onAddPanel={handleAddPanel}
+              onLayoutChange={handleLayoutChange}
+              onGridChange={handleGridChange}
+            />
+            <SidebarResizer
+              side="left"
+              onResize={resizeLeft}
+              onReset={() => setSidebar((prev) => ({ ...prev, leftW: LEFT_DEFAULT_W }))}
+            />
+          </>
+        ) : null}
 
         <main className="flex min-w-0 flex-1 flex-col">
-          {/* 32px 精工多图版工作簿 Tab 条（支持双击重命名 / 新建 / 删除） */}
-          <div className="studio-surface flex h-[32px] shrink-0 items-center justify-between gap-2 border-b px-2.5">
+          {/* 32px 精工多图版工作簿 Tab 条（两侧附一键收起/展开左右侧栏按钮） */}
+          <div className="studio-surface flex h-[32px] shrink-0 items-center justify-between gap-2 border-b px-2">
             <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => setSidebar((prev) => ({ ...prev, leftOpen: !prev.leftOpen }))}
+                title={sidebar.leftOpen ? '收起左侧素材与版式栏' : '展开左侧素材与版式栏'}
+                aria-label={sidebar.leftOpen ? '收起左侧栏' : '展开左侧栏'}
+                className={`mr-0.5 inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] transition-colors ${
+                  sidebar.leftOpen
+                    ? 'text-[#6c7486] hover:bg-black/[0.05] hover:text-[#14171f] dark:text-[#848da1] dark:hover:bg-white/[0.06] dark:hover:text-white'
+                    : 'bg-[#1d5fe0]/14 text-[#1d5fe0] dark:bg-[#3b82f6]/20 dark:text-[#93c5fd]'
+                }`}
+              >
+                <PanelLeft size={13} />
+              </button>
               {sheets.map((s) => {
                 const isActive = s.id === activeSheet.id
                 const isEditing = editingSheetId === s.id
@@ -1357,22 +1508,38 @@ export default function App() {
               </button>
             </div>
 
-            {quality.duplications.length > 0 ? (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {quality.duplications.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setHighlightDuplications((v) => !v)}
+                  className={`inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[6px] px-2.5 text-[10.5px] font-semibold transition-colors ${
+                    highlightDuplications
+                      ? 'bg-[#dc2626] text-white'
+                      : 'bg-[#dc2626]/15 text-[#dc2626] hover:bg-[#dc2626]/25 dark:bg-[#ef4444]/15 dark:text-[#fca5a5]'
+                  }`}
+                >
+                  <AlertTriangle size={11} />
+                  {highlightDuplications
+                    ? `已标出 ${quality.duplications.length} 处重复冲突（点击隐藏）`
+                    : `发现 ${quality.duplications.length} 处疑似重复`}
+                </button>
+              ) : null}
+
               <button
                 type="button"
-                onClick={() => setHighlightDuplications((v) => !v)}
-                className={`inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[6px] px-2.5 text-[10.5px] font-semibold transition-colors ${
-                  highlightDuplications
-                    ? 'bg-[#dc2626] text-white'
-                    : 'bg-[#dc2626]/15 text-[#dc2626] hover:bg-[#dc2626]/25 dark:bg-[#ef4444]/15 dark:text-[#fca5a5]'
+                onClick={() => setSidebar((prev) => ({ ...prev, rightOpen: !prev.rightOpen }))}
+                title={sidebar.rightOpen ? '收起右侧属性与质检栏' : '展开右侧属性与质检栏'}
+                aria-label={sidebar.rightOpen ? '收起右侧栏' : '展开右侧栏'}
+                className={`inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] transition-colors ${
+                  sidebar.rightOpen
+                    ? 'text-[#6c7486] hover:bg-black/[0.05] hover:text-[#14171f] dark:text-[#848da1] dark:hover:bg-white/[0.06] dark:hover:text-white'
+                    : 'bg-[#1d5fe0]/14 text-[#1d5fe0] dark:bg-[#3b82f6]/20 dark:text-[#93c5fd]'
                 }`}
               >
-                <AlertTriangle size={11} />
-                {highlightDuplications
-                  ? `已标出 ${quality.duplications.length} 处重复冲突（点击隐藏）`
-                  : `发现 ${quality.duplications.length} 处疑似重复`}
+                <PanelRight size={13} />
               </button>
-            ) : null}
+            </div>
           </div>
 
           <CanvasStage
@@ -1434,8 +1601,16 @@ export default function App() {
           />
         </main>
 
-        <RightPanel
-          sheetTitle={activeSheet.title}
+        {sidebar.rightOpen ? (
+          <>
+            <SidebarResizer
+              side="right"
+              onResize={resizeRight}
+              onReset={() => setSidebar((prev) => ({ ...prev, rightW: RIGHT_DEFAULT_W }))}
+            />
+            <RightPanel
+              width={sidebar.rightW}
+              sheetTitle={activeSheet.title}
           dark={theme === 'dark'}
           layout={layout}
           computed={computed}
@@ -1509,6 +1684,8 @@ export default function App() {
           }}
           onQualityAction={handleQualityAction}
         />
+          </>
+        ) : null}
       </div>
 
       {fileDragOver ? (

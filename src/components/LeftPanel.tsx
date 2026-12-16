@@ -13,6 +13,7 @@ import type { FigureItem, LayoutState } from '../types'
 import { Field, NumberInput, SectionBlock, Segmented } from './ui'
 
 interface LeftPanelProps {
+  width: number
   figures: FigureItem[]
   armedFigureId: string | null
   layout: LayoutState
@@ -148,6 +149,7 @@ function TemplateThumb({ template }: { template: SpanningLayoutTemplate }) {
 }
 
 export function LeftPanel({
+  width,
   figures,
   armedFigureId,
   layout,
@@ -171,7 +173,10 @@ export function LeftPanel({
   const journal = findJournal(layout.journalId)
 
   return (
-    <aside className="studio-surface flex w-[256px] shrink-0 flex-col border-r">
+    <aside
+      className="studio-surface flex shrink-0 flex-col border-r"
+      style={{ width }}
+    >
       {/* 精致分段胶囊切换 */}
       <div className="border-b border-[#eceef2] p-2.5 dark:border-white/[0.06]">
         <div className="fs-seg w-full">

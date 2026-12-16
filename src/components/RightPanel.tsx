@@ -68,6 +68,7 @@ import {
 } from './ui'
 
 interface RightPanelProps {
+  width: number
   sheetTitle: string
   dark: boolean
   layout: LayoutState
@@ -128,6 +129,7 @@ const SHORT_LUT_NAME: Record<ScientificLutId, string> = {
 }
 
 export function RightPanel({
+  width,
   sheetTitle,
   dark,
   layout,
@@ -316,7 +318,10 @@ export function RightPanel({
   const selectedLutDef = selectedPanel ? SCIENTIFIC_LUTS[selectedPanel.adjustments.lut] : null
 
   return (
-    <aside className="studio-surface flex w-[304px] shrink-0 flex-col border-l">
+    <aside
+      className="studio-surface flex shrink-0 flex-col border-l"
+      style={{ width }}
+    >
       {/* 顶部分段胶囊切换（告别旧版生硬下划线标签） */}
       <div className="border-b border-[#eceef2] p-2.5 dark:border-white/[0.06]">
         <div className="fs-seg w-full">
