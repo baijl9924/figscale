@@ -1264,10 +1264,10 @@ export default function App() {
                       setEditingTitle(s.title)
                     }}
                     title="单击切换图版，双击重命名"
-                    className={`group flex h-[24px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 text-[11px] font-medium transition-colors ${
+                    className={`group flex h-[25px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 text-[11.5px] font-medium transition-colors ${
                       isActive
-                        ? 'bg-[#e8eaef] text-[#14161c] dark:bg-[#222631] dark:text-[#f2f4f8] dark:ring-1 dark:ring-inset dark:ring-white/[0.08]'
-                        : 'text-[#707584] hover:bg-[#f1f2f5] hover:text-[#14161c] dark:text-[#848b9c] dark:hover:bg-white/[0.05] dark:hover:text-[#e6e9f0]'
+                        ? 'bg-gradient-to-b from-[#ffffff] to-[#f4f5f9] text-[#14171f] shadow-[0_1px_2px_rgba(15,18,28,0.09),0_0_0_1px_rgba(15,18,28,0.08)] dark:from-[#2c313e] dark:to-[#222631] dark:text-[#f2f4f8] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_1px_3px_rgba(0,0,0,0.45),0_0_0_1px_rgba(255,255,255,0.08)]'
+                        : 'text-[#6c7486] hover:bg-black/[0.04] hover:text-[#14171f] dark:text-[#848da1] dark:hover:bg-white/[0.05] dark:hover:text-[#e6eaf2]'
                     }`}
                   >
                     {isEditing ? (

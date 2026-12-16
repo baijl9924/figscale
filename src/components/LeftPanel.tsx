@@ -179,11 +179,11 @@ export function LeftPanel({
                   <Upload size={13} />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[11.5px] font-semibold text-[#181a22] dark:text-[#eef0f4]">
+                  <div className="text-[12px] font-semibold text-[#181b24] dark:text-[#eef1f6]">
                     导入本地实验图
                   </div>
-                  <div className="truncate text-[10px] text-[#7c8290] dark:text-[#7c8496]">
-                    TIF(含标尺) · PNG · JPG · SVG
+                  <div className="truncate font-mono text-[10.5px] text-[#757d8f] dark:text-[#80889b]">
+                    TIF · PNG · JPG · SVG
                   </div>
                 </div>
               </div>
@@ -215,7 +215,7 @@ export function LeftPanel({
                 </button>
               }
             >
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 {DEMO_SCENES.map((scene) => {
                   const active = activeSceneId === scene.id
                   const meta = COMPACT_SCENE_LABELS[scene.id]
@@ -227,33 +227,35 @@ export function LeftPanel({
                       disabled={busy}
                       title={`${scene.title}：${scene.desc}`}
                       onClick={() => onLoadScene(scene.id)}
-                      className={`group flex flex-col items-start rounded-[7px] px-2.5 py-2 text-left transition-colors ${
+                      className={`group flex flex-col items-start rounded-[8px] px-2.5 py-2 text-left transition-colors ${
                         active
-                          ? 'bg-[#14161c] text-white shadow-sm dark:bg-[#272c38] dark:text-white dark:ring-1 dark:ring-inset dark:ring-[#3b82f6]/60'
-                          : 'bg-[#f1f2f5] text-[#22252e] hover:bg-[#e6e8ef] dark:bg-[#1a1d24] dark:text-[#d8dde8] dark:ring-1 dark:ring-inset dark:ring-white/[0.05] dark:hover:bg-[#222631]'
+                          ? 'border border-[#3b82f6]/65 bg-gradient-to-b from-[#252d3e] to-[#1b2130] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_2px_6px_rgba(0,0,0,0.4)]'
+                          : 'fs-btn h-auto flex-col items-start justify-start py-2'
                       }`}
                     >
                       <div className="flex w-full items-center justify-between gap-1">
-                        <span className="truncate text-[11px] font-semibold">{meta.short}</span>
+                        <span className="truncate text-[11.5px] font-semibold tracking-[-0.01em]">
+                          {meta.short}
+                        </span>
                         {isAudit ? (
                           <ShieldAlert
-                            size={11}
+                            size={12}
                             className={
                               active ? 'shrink-0 text-[#fca5a5]' : 'shrink-0 text-[#dc2626] dark:text-[#f87171]'
                             }
                           />
                         ) : (
                           <Sparkles
-                            size={10}
+                            size={11}
                             className={
-                              active ? 'shrink-0 text-[#93c5fd]' : 'shrink-0 opacity-35 group-hover:opacity-70'
+                              active ? 'shrink-0 text-[#93c5fd]' : 'shrink-0 opacity-40 group-hover:opacity-80'
                             }
                           />
                         )}
                       </div>
                       <span
-                        className={`mt-0.5 truncate text-[10px] ${
-                          active ? 'text-white/70' : 'text-[#7c8290] dark:text-[#7d8597]'
+                        className={`mt-0.5 truncate text-[11px] font-normal ${
+                          active ? 'text-white/75' : 'text-[#687080] dark:text-[#868fa2]'
                         }`}
                       >
                         {meta.tag}
@@ -286,10 +288,10 @@ export function LeftPanel({
                         title={`${fig.name} (${fig.width}×${fig.height}px)${
                           fig.calibrationSource ? `\n${fig.calibrationSource}` : '\n未校准物理标尺'
                         }`}
-                        className={`group relative cursor-pointer overflow-hidden rounded-[8px] bg-[#f1f2f5] transition-colors dark:bg-[#1a1d24] ${
+                        className={`group relative cursor-pointer overflow-hidden rounded-[8px] bg-[#ffffff] shadow-[0_1px_2px_rgba(15,18,28,0.06)] transition-colors dark:bg-[#1a1e26] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_1px_3px_rgba(0,0,0,0.45)] ${
                           armed
                             ? 'ring-2 ring-[#2563eb] dark:ring-[#3b82f6]'
-                            : 'ring-1 ring-inset ring-black/[0.05] hover:ring-black/[0.16] dark:ring-white/[0.06] dark:hover:ring-white/[0.18]'
+                            : 'ring-1 ring-inset ring-black/[0.08] hover:ring-black/[0.2] dark:ring-white/[0.08] dark:hover:ring-white/[0.2]'
                         }`}
                       >
                         <div className="checkerboard relative aspect-[4/3] w-full overflow-hidden">
@@ -300,21 +302,23 @@ export function LeftPanel({
                             draggable={false}
                           />
                           {fig.umPerPx ? (
-                            <span className="absolute bottom-1 right-1 rounded-[4px] bg-[#0e1015]/80 px-1.5 py-[1px] text-[9.5px] font-medium tabular-nums text-[#4ade80]">
+                            <span className="absolute bottom-1 right-1 rounded-[4px] bg-[#0c0e13]/85 px-1.5 py-[1px] font-mono text-[10px] font-semibold tabular-nums text-[#4ade80] ring-1 ring-inset ring-white/[0.08]">
                               {formatPhysicalLength(fig.umPerPx * 100)}
                             </span>
                           ) : null}
                         </div>
                         <div className="px-2 py-1.5">
-                          <div className="truncate text-[11px] font-medium text-[#181a22] dark:text-[#e6e9f0]">
+                          <div className="truncate text-[11.5px] font-medium text-[#14171f] dark:text-[#eef1f6]">
                             {fig.name}
                           </div>
-                          <div className="mt-0.5 flex items-center justify-between gap-1 text-[9.5px] tabular-nums text-[#7c8290] dark:text-[#7e8698]">
+                          <div className="mt-0.5 flex items-center justify-between gap-1 font-mono text-[10.5px] tabular-nums text-[#70788a] dark:text-[#848da1]">
                             <span className="whitespace-nowrap">
                               {fig.width}×{fig.height}
                             </span>
                             {!fig.umPerPx ? (
-                              <span className="whitespace-nowrap text-[#9aa0ad]">未校准</span>
+                              <span className="whitespace-nowrap font-sans text-[10.5px] text-[#9098aa]">
+                                未校准
+                              </span>
                             ) : null}
                           </div>
                         </div>

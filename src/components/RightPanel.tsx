@@ -54,7 +54,17 @@ import {
   defaultViewport,
 } from '../types'
 import { HistogramControl } from './HistogramControl'
-import { Field, MetricTile, NumberInput, Readout, SectionBlock, Segmented, Select, Stepper } from './ui'
+import {
+  Field,
+  MetricTile,
+  NumberInput,
+  Readout,
+  SectionBlock,
+  Segmented,
+  Select,
+  Stepper,
+  Switch,
+} from './ui'
 
 interface RightPanelProps {
   sheetTitle: string
@@ -587,12 +597,12 @@ export function RightPanel({
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="fs-btn-group">
                       <button
                         type="button"
-                        className={`fs-btn h-[28px] text-[11px] ${
+                        className={`flex-1 ${
                           syncEnabled && selectedPanel.syncSelected
-                            ? 'bg-[#1d5fe0]/12 text-[#1d5fe0] ring-1 ring-inset ring-[#1d5fe0]/30 dark:bg-[#3b82f6]/20 dark:text-[#93c5fd]'
+                            ? '!bg-[#1d5fe0]/18 !text-[#60a5fa]'
                             : ''
                         }`}
                         onClick={() => {
@@ -605,7 +615,7 @@ export function RightPanel({
                       </button>
                       <button
                         type="button"
-                        className="fs-btn h-[28px] text-[11px]"
+                        className="flex-1"
                         onClick={onStartInset}
                       >
                         + 局部放大 (Z)
@@ -614,11 +624,11 @@ export function RightPanel({
 
                     <button
                       type="button"
-                      className="fs-btn h-[28px] w-full text-[11px]"
+                      className="fs-btn h-[30px] w-full text-[11.5px]"
                       title="按 PLOS Biology 2021 规范自动生成：单通道灰度 Ch1 | Ch2 | 品红青 Merge（同步 ROI）"
                       onClick={() => onSplitChannels(selectedPanel.id)}
                     >
-                      <Layers size={12} />
+                      <Layers size={13} className="text-[#60a5fa]" />
                       一键拆荧光单通道组图
                     </button>
                   </div>
@@ -633,37 +643,32 @@ export function RightPanel({
                     collapsible
                     defaultOpen
                     action={
-                      <div className="flex items-center gap-1">
+                      <div className="fs-btn-group !w-auto">
                         <button
                           type="button"
-                          className="fs-btn h-[24px] px-2 text-[10.5px]"
+                          className="!h-[24px] !px-2 text-[11px]"
                           title="自动视觉检测并吸附原图底部自带白色标尺"
                           onClick={() => onAutoSnapScaleBar(selectedPanel.id)}
                         >
-                          <Zap size={10} className="text-[#d97706] dark:text-[#fbbf24]" />
+                          <Zap size={11} className="text-[#f59e0b]" />
                           吸附
                         </button>
                         <button
                           type="button"
-                          className="fs-btn h-[24px] px-2 text-[10.5px]"
+                          className="!h-[24px] !px-2 text-[11px]"
                           onClick={onStartCalibrate}
                         >
-                          <Ruler size={10} />
+                          <Ruler size={11} />
                           拉线
                         </button>
                       </div>
                     }
                   >
-                    <Field label="标尺状态">
-                      <Segmented
-                        value={selectedPanel.scaleBar.enabled ? 'on' : 'off'}
-                        onChange={(v) =>
-                          onPanelScaleBarChange(selectedPanel.id, { enabled: v === 'on' })
-                        }
-                        options={[
-                          { value: 'on', label: '显示' },
-                          { value: 'off', label: '隐藏' },
-                        ]}
+                    <Field label="显示物理标尺">
+                      <Switch
+                        checked={selectedPanel.scaleBar.enabled}
+                        onChange={(enabled) => onPanelScaleBarChange(selectedPanel.id, { enabled })}
+                        ariaLabel="显示物理标尺"
                       />
                     </Field>
                     <Field label="标尺长度">
@@ -676,10 +681,10 @@ export function RightPanel({
                         onChange={(v) => onPanelScaleBarChange(selectedPanel.id, { lengthUM: v })}
                       />
                     </Field>
-                    <div className="flex items-center gap-1.5 pt-0.5">
+                    <div className="fs-btn-group">
                       <button
                         type="button"
-                        className="fs-btn h-[25px] flex-1 px-2 text-[10.5px]"
+                        className="flex-1 font-mono text-[11px]"
                         onClick={() =>
                           onPanelScaleBarChange(selectedPanel.id, {
                             lengthUM: suggestBarLength(selectedFigure),
@@ -690,7 +695,7 @@ export function RightPanel({
                       </button>
                       <button
                         type="button"
-                        className="fs-btn h-[25px] px-2.5 text-[10.5px]"
+                        className="px-3 font-mono text-[11px]"
                         onClick={() =>
                           onPanelScaleBarChange(selectedPanel.id, {
                             lengthUM: niceScaleLength(selectedPanel.scaleBar.lengthUM / 2),
@@ -701,7 +706,7 @@ export function RightPanel({
                       </button>
                       <button
                         type="button"
-                        className="fs-btn h-[25px] px-2.5 text-[10.5px]"
+                        className="px-3 font-mono text-[11px]"
                         onClick={() =>
                           onPanelScaleBarChange(selectedPanel.id, {
                             lengthUM: niceScaleLength(selectedPanel.scaleBar.lengthUM * 2),
@@ -741,32 +746,34 @@ export function RightPanel({
                       onChange={(patch) => onPanelAdjustmentsChange(selectedPanel.id, patch)}
                     />
 
-                    {/* 对照组公平锁 */}
-                    <div className="flex items-center justify-between rounded-[7px] bg-[#f1f2f5] px-2.5 py-2 dark:bg-[#1a1d24]">
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-medium text-[#1c1f28] dark:text-[#e6e9f0]">
-                          对照组公平锁
-                        </div>
-                        <div className="text-[9.5px] text-[#7c8290]">
-                          同锁面板严格共享 Min/Max/LUT
+                    {/* 对照组公平锁（精工拨动开关） */}
+                    <div className="fs-well flex items-center justify-between gap-2 rounded-[8px] px-3 py-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Lock
+                          size={13}
+                          className={
+                            selectedPanel.adjustments.lutLocked
+                              ? 'shrink-0 text-[#22c55e]'
+                              : 'shrink-0 text-[#7c8496]'
+                          }
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-semibold text-[#181b24] dark:text-[#eef1f6]">
+                            对照组公平锁
+                          </div>
+                          <div className="truncate text-[10.5px] text-[#70788a] dark:text-[#848da1]">
+                            同锁面板共享 Min/Max/LUT
+                          </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        className={`fs-btn h-[25px] shrink-0 px-2 text-[10.5px] ${
-                          selectedPanel.adjustments.lutLocked
-                            ? 'bg-[#15803d]/15 text-[#15803d] ring-1 ring-inset ring-[#15803d]/35 dark:bg-[#4ade80]/15 dark:text-[#4ade80]'
-                            : ''
-                        }`}
-                        onClick={() =>
-                          onPanelAdjustmentsChange(selectedPanel.id, {
-                            lutLocked: !selectedPanel.adjustments.lutLocked,
-                          })
+                      <Switch
+                        checked={selectedPanel.adjustments.lutLocked}
+                        accent="emerald"
+                        ariaLabel="开启对照组公平锁"
+                        onChange={(lutLocked) =>
+                          onPanelAdjustmentsChange(selectedPanel.id, { lutLocked })
                         }
-                      >
-                        <Lock size={10} />
-                        {selectedPanel.adjustments.lutLocked ? '已锁定' : '锁定'}
-                      </button>
+                      />
                     </div>
 
                     {/* 单通道提取 */}
@@ -785,30 +792,27 @@ export function RightPanel({
                       />
                     </Field>
 
-                    {/* 可视化 Crameri 科学色表色板（取代原生下拉框） */}
-                    <div className="space-y-1.5 pt-1">
+                    {/* 光学滤镜盒风格 Crameri 科学色表色板 */}
+                    <div className="space-y-2 pt-1">
                       <div className="flex items-center justify-between">
                         <span className="fs-label">科学色表 LUT</span>
                         {selectedLutDef?.table ? (
-                          <button
-                            type="button"
-                            className={`rounded-[5px] px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                              selectedPanel.adjustments.showColorbar
-                                ? 'bg-[#1d5fe0]/12 text-[#1d5fe0] dark:bg-[#3b82f6]/20 dark:text-[#93c5fd]'
-                                : 'bg-[#f1f2f5] text-[#646975] hover:text-[#14161c] dark:bg-[#1a1d24] dark:text-[#8c93a3]'
-                            }`}
-                            onClick={() =>
-                              onPanelAdjustmentsChange(selectedPanel.id, {
-                                showColorbar: !selectedPanel.adjustments.showColorbar,
-                              })
-                            }
-                          >
-                            {selectedPanel.adjustments.showColorbar ? '色标条：开' : '+ 色标条'}
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-medium text-[#70788a] dark:text-[#8c95a8]">
+                              色标条
+                            </span>
+                            <Switch
+                              checked={selectedPanel.adjustments.showColorbar}
+                              ariaLabel="显示色标条"
+                              onChange={(showColorbar) =>
+                                onPanelAdjustmentsChange(selectedPanel.id, { showColorbar })
+                              }
+                            />
+                          </div>
                         ) : null}
                       </div>
 
-                      <div className="grid grid-cols-4 gap-1">
+                      <div className="grid grid-cols-4 gap-1.5">
                         {LUT_LIST.map((lut) => {
                           const active = selectedPanel.adjustments.lut === lut.id
                           return (
@@ -824,14 +828,14 @@ export function RightPanel({
                                     : false,
                                 })
                               }
-                              className={`flex flex-col items-center gap-1 rounded-[6px] p-1.5 transition-colors ${
+                              className={`overflow-hidden rounded-[7px] text-center transition-colors ${
                                 active
-                                  ? 'bg-[#14161c] text-white ring-1 ring-[#3b82f6] dark:bg-[#252a36] dark:text-white'
-                                  : 'bg-[#f1f2f5] text-[#525763] hover:bg-[#e5e7ee] dark:bg-[#1a1d24] dark:text-[#969dad] dark:hover:bg-[#222631]'
+                                  ? 'bg-[#262d3d] text-white ring-1 ring-[#3b82f6] shadow-[0_2px_6px_rgba(0,0,0,0.45)]'
+                                  : 'fs-btn h-auto flex-col items-stretch gap-0 !p-0'
                               }`}
                             >
                               <span
-                                className="h-[6px] w-full rounded-[2px] ring-1 ring-inset ring-black/15 dark:ring-white/15"
+                                className="block h-[9px] w-full"
                                 style={{
                                   background:
                                     lut.id === 'none'
@@ -839,7 +843,7 @@ export function RightPanel({
                                       : lut.cssGradient,
                                 }}
                               />
-                              <span className="w-full truncate text-center text-[9.5px] font-medium">
+                              <span className="block truncate px-1 py-1 text-[10.5px] font-medium leading-none">
                                 {SHORT_LUT_NAME[lut.id]}
                               </span>
                             </button>
@@ -853,10 +857,10 @@ export function RightPanel({
                       <div className="mb-1 flex items-center justify-between">
                         <span className="fs-label">Gamma（非线性需披露）</span>
                         <span
-                          className={`text-[11px] font-semibold tabular-nums ${
+                          className={`font-mono text-[11.5px] font-semibold tabular-nums ${
                             Math.abs(selectedPanel.adjustments.gamma - 1) > 0.01
                               ? 'text-[#d97706] dark:text-[#fbbf24]'
-                              : 'text-[#14161c] dark:text-[#eef0f4]'
+                              : 'text-[#14171f] dark:text-[#eef1f6]'
                           }`}
                         >
                           {selectedPanel.adjustments.gamma.toFixed(2)}
@@ -888,7 +892,7 @@ export function RightPanel({
                             max={Math.floor(selectedFigure.height * 0.35)}
                             step={2}
                             suffix="px"
-                            className="w-[78px]"
+                            className="w-[82px]"
                             onChange={(v) =>
                               onPanelAdjustmentsChange(selectedPanel.id, {
                                 cropBottomPx: Math.round(v),
@@ -898,14 +902,14 @@ export function RightPanel({
                           {detectedStrip >= 24 && selectedPanel.adjustments.cropBottomPx === 0 ? (
                             <button
                               type="button"
-                              className="fs-btn h-[28px] px-2 text-[10.5px]"
+                              className="fs-btn h-[30px] px-2 font-mono text-[11px]"
                               onClick={() =>
                                 onPanelAdjustmentsChange(selectedPanel.id, {
                                   cropBottomPx: detectedStrip,
                                 })
                               }
                             >
-                              <Scissors size={10} />
+                              <Scissors size={11} />
                               -{detectedStrip}
                             </button>
                           ) : null}
@@ -913,12 +917,11 @@ export function RightPanel({
                       </div>
                     ) : null}
 
-                    {/* 旋转与反色 */}
+                    {/* 旋转与反色（一体化分割排） */}
                     <Field label="旋转与反色">
-                      <div className="flex items-center gap-1">
+                      <div className="fs-btn-group !w-auto">
                         <button
                           type="button"
-                          className="fs-btn h-[26px] px-2"
                           title="逆时针旋转 90°"
                           onClick={() =>
                             onPanelAdjustmentsChange(selectedPanel.id, {
@@ -934,7 +937,6 @@ export function RightPanel({
                         </button>
                         <button
                           type="button"
-                          className="fs-btn h-[26px] px-2"
                           title="顺时针旋转 90°"
                           onClick={() =>
                             onPanelAdjustmentsChange(selectedPanel.id, {
@@ -950,11 +952,11 @@ export function RightPanel({
                         </button>
                         <button
                           type="button"
-                          className={`fs-btn h-[26px] px-2.5 text-[11px] ${
+                          className={
                             selectedPanel.adjustments.invert
-                              ? 'bg-[#14161c] text-white dark:bg-white/[0.14] dark:text-white'
+                              ? '!bg-[#1d5fe0]/20 !text-[#60a5fa]'
                               : ''
-                          }`}
+                          }
                           onClick={() =>
                             onPanelAdjustmentsChange(selectedPanel.id, {
                               invert: !selectedPanel.adjustments.invert,

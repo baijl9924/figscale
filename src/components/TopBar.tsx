@@ -168,10 +168,10 @@ export function TopBar({
         <div className="flex shrink-0 select-none items-center gap-2">
           <FigScaleMark />
           <div className="flex items-baseline gap-1.5">
-            <span className="text-[13px] font-semibold tracking-[-0.02em] text-[#14161c] dark:text-[#f2f4f8]">
+            <span className="text-[13.5px] font-semibold tracking-[-0.02em] text-[#14171f] dark:text-[#f2f4f8]">
               图尺
             </span>
-            <span className="hidden text-[11px] font-medium tracking-[0.01em] text-[#808694] xl:inline dark:text-[#6e7688]">
+            <span className="hidden font-mono text-[11px] font-medium tracking-[0.02em] text-[#7c8496] xl:inline dark:text-[#737c90]">
               FigScale
             </span>
           </div>
@@ -184,13 +184,13 @@ export function TopBar({
           <button
             type="button"
             onClick={() => toggleMenu('journal')}
-            className="flex h-[30px] items-center gap-2 whitespace-nowrap rounded-[7px] bg-[#f1f2f5] px-2.5 text-[11.5px] font-medium text-[#1c1f28] transition-colors hover:bg-[#e5e7ee] dark:bg-[#1a1d24] dark:text-[#e6e9f0] dark:ring-1 dark:ring-inset dark:ring-white/[0.06] dark:hover:bg-[#222631]"
+            className="fs-btn h-[32px] gap-2 whitespace-nowrap px-3"
           >
             <span>{currentJournal.label}</span>
-            <span className="rounded-[4px] bg-white px-1.5 py-[1px] text-[10.5px] font-semibold tabular-nums text-[#525763] dark:bg-white/[0.07] dark:text-[#9ea5b5]">
+            <span className="fs-well rounded-[4px] px-1.5 py-[1px] font-mono text-[11px] font-medium tabular-nums text-[#525763] dark:text-[#a6b0c4]">
               {Math.round(layout.widthMM)} mm
             </span>
-            <ChevronDown size={12} className="text-[#808694]" />
+            <ChevronDown size={12} className="text-[#7c8496]" />
           </button>
 
           {openMenu === 'journal' ? (
@@ -251,10 +251,10 @@ export function TopBar({
                 <Icon size={13} />
                 <span className="hidden lg:inline">{item.label}</span>
                 <kbd
-                  className={`rounded-[3px] px-1 text-[9.5px] font-semibold leading-[14px] ${
+                  className={`rounded-[4px] px-1.5 font-mono text-[10px] font-semibold leading-[15px] ${
                     active
-                      ? 'bg-[#eceef2] text-[#525763] dark:bg-white/[0.12] dark:text-[#d0d5e0]'
-                      : 'bg-black/[0.05] text-[#808694] dark:bg-white/[0.06] dark:text-[#7c8496]'
+                      ? 'bg-[#eceef2] text-[#22252e] dark:bg-black/35 dark:text-[#93c5fd]'
+                      : 'bg-black/[0.05] text-[#7c8496] dark:bg-white/[0.05] dark:text-[#737c90]'
                   }`}
                 >
                   {item.keyCap}
@@ -319,13 +319,15 @@ export function TopBar({
           <button
             type="button"
             onClick={() => toggleMenu('vision')}
-            className={`flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 text-[11.5px] font-medium transition-colors ${
+            className={
               visionMode === 'normal'
-                ? 'bg-[#f1f2f5] text-[#22252e] hover:bg-[#e5e7ee] dark:bg-[#1a1d24] dark:text-[#d8dde8] dark:ring-1 dark:ring-inset dark:ring-white/[0.06] dark:hover:bg-[#222631]'
-                : visionMode === 'hilo'
-                  ? 'bg-[#dc2626]/15 text-[#dc2626] ring-1 ring-inset ring-[#dc2626]/30 dark:bg-[#ef4444]/20 dark:text-[#fca5a5]'
-                  : 'bg-[#1d5fe0]/12 text-[#1d5fe0] ring-1 ring-inset ring-[#1d5fe0]/25 dark:bg-[#3b82f6]/20 dark:text-[#93c5fd]'
-            }`}
+                ? 'fs-btn h-[32px] gap-1.5 whitespace-nowrap px-3'
+                : `flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-[7px] px-3 text-[12px] font-medium transition-colors ${
+                    visionMode === 'hilo'
+                      ? 'bg-[#dc2626]/15 text-[#dc2626] ring-1 ring-inset ring-[#dc2626]/35 dark:bg-[#ef4444]/20 dark:text-[#fca5a5]'
+                      : 'bg-[#1d5fe0]/14 text-[#1d5fe0] ring-1 ring-inset ring-[#1d5fe0]/30 dark:bg-[#3b82f6]/20 dark:text-[#93c5fd]'
+                  }`
+            }
             title="色觉障碍模拟 / 灰度盲审 / HiLo 过曝核验"
           >
             <Eye size={13} />
@@ -467,7 +469,7 @@ export function TopBar({
             type="button"
             disabled={busy}
             onClick={() => toggleMenu('export')}
-            className="fs-btn fs-btn-primary h-[30px] whitespace-nowrap rounded-[7px] px-3"
+            className="fs-btn fs-btn-primary h-[32px] whitespace-nowrap rounded-[7px] px-3.5 font-semibold"
           >
             <Download size={13} />
             <span>导出出版图</span>

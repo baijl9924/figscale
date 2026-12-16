@@ -6,19 +6,18 @@ export default {
     extend: {
       fontFamily: {
         sans: [
-          '"SF Pro Text"',
-          '"Segoe UI Variable Text"',
-          '"Segoe UI"',
+          '"IBM Plex Sans"',
+          '"HarmonyOS Sans SC"',
+          '"MiSans"',
           '"PingFang SC"',
+          '"Noto Sans CJK SC"',
           '"Hiragino Sans GB"',
           '"Microsoft YaHei UI"',
           'system-ui',
-          '-apple-system',
           'sans-serif',
         ],
         mono: [
-          '"SF Mono"',
-          '"Cascadia Code"',
+          '"JetBrains Mono"',
           'ui-monospace',
           'SFMono-Regular',
           'Menlo',
@@ -28,17 +27,20 @@ export default {
       },
       fontSize: {
         '2xs': ['11px', '15px'],
-        '3xs': ['10px', '13px'],
+        '3xs': ['10.5px', '14px'],
       },
       boxShadow: {
         paper:
-          '0 20px 48px -12px rgba(0, 0, 0, 0.34), 0 4px 12px -2px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(15, 18, 28, 0.08)',
+          '0 24px 56px -12px rgba(0, 0, 0, 0.42), 0 6px 16px -4px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(15, 18, 28, 0.08)',
         popover:
-          '0 16px 36px -8px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.12)',
-        dock: '0 6px 20px -4px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.06)',
+          '0 20px 44px -10px rgba(0, 0, 0, 0.42), 0 4px 10px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+        dock: '0 6px 20px -4px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.06)',
       },
       keyframes: {
-        'fade-in': { from: { opacity: '0', transform: 'translateY(2px)' }, to: { opacity: '1', transform: 'translateY(0)' } },
+        'fade-in': {
+          from: { opacity: '0', transform: 'translateY(3px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
       },
       animation: {
         'fade-in': 'fade-in 0.14s cubic-bezier(0.16, 1, 0.3, 1)',

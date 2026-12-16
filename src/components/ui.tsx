@@ -18,28 +18,28 @@ export function SectionBlock({
   const visible = collapsible ? open : true
 
   return (
-    <section className="border-b border-[#eceef2] px-3.5 py-3 dark:border-white/[0.06]">
+    <section className="border-b border-[#e8ebf1] px-3.5 py-3.5 dark:border-white/[0.06]">
       <div className="flex items-center justify-between gap-2">
         {collapsible ? (
           <button
             type="button"
             onClick={() => setOpen((v) => !v)}
-            className="flex items-center gap-1.5 text-left text-[11.5px] font-semibold tracking-[-0.01em] text-[#1c1f28] transition-colors hover:text-[#1d5fe0] dark:text-[#e6e9f0] dark:hover:text-white"
+            className="flex items-center gap-1.5 text-left text-[12px] font-semibold tracking-[-0.015em] text-[#181b24] transition-colors hover:text-[#1d5fe0] dark:text-[#eef1f6] dark:hover:text-white"
           >
             <ChevronDown
-              size={12}
-              className={`text-[#808694] transition-transform duration-150 ${open ? '' : '-rotate-90'}`}
+              size={13}
+              className={`text-[#7c8496] transition-transform duration-150 ${open ? '' : '-rotate-90'}`}
             />
             <span>{title}</span>
           </button>
         ) : (
-          <h3 className="text-[11.5px] font-semibold tracking-[-0.01em] text-[#1c1f28] dark:text-[#e6e9f0]">
+          <h3 className="text-[12px] font-semibold tracking-[-0.015em] text-[#181b24] dark:text-[#eef1f6]">
             {title}
           </h3>
         )}
         {action}
       </div>
-      {visible ? <div className="mt-2.5 space-y-1.5">{children}</div> : null}
+      {visible ? <div className="mt-2.5 space-y-2">{children}</div> : null}
     </section>
   )
 }
@@ -60,15 +60,56 @@ export function MetricTile({
         ? 'text-[#b45309] dark:text-[#fbbf24]'
         : tone === 'error'
           ? 'text-[#dc2626] dark:text-[#f87171]'
-          : 'text-[#14161c] dark:text-[#f2f4f8]'
+          : 'text-[#14171f] dark:text-[#f2f4f8]'
 
   return (
-    <div className="rounded-[7px] bg-[#f1f2f5] px-2.5 py-2 dark:bg-[#1a1d24] dark:ring-1 dark:ring-inset dark:ring-white/[0.05]">
-      <div className="text-[10px] font-medium text-[#707584] dark:text-[#7e8698]">{label}</div>
-      <div className={`mt-0.5 truncate text-[12.5px] font-semibold tabular-nums ${toneClass}`}>
+    <div className="fs-well rounded-[8px] px-3 py-2">
+      <div className="text-[11px] font-medium text-[#687080] dark:text-[#848da1]">{label}</div>
+      <div
+        className={`mt-0.5 truncate font-mono text-[13px] font-semibold tabular-nums tracking-[-0.02em] ${toneClass}`}
+      >
         {value}
       </div>
     </div>
+  )
+}
+
+/** 精密物理拨动开关（替代冗余的 [显示|隐藏] / [锁定] 方块按钮） */
+export function Switch({
+  checked,
+  onChange,
+  accent = 'blue',
+  ariaLabel,
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+  accent?: 'blue' | 'emerald'
+  ariaLabel?: string
+}) {
+  const onBg =
+    accent === 'emerald'
+      ? 'bg-[#16a34a] dark:bg-[#22c55e]'
+      : 'bg-[#1d5fe0] dark:bg-[#3b82f6]'
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-[20px] w-[36px] shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors ${
+        checked
+          ? `${onBg} shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)]`
+          : 'bg-[#d5d9e3] shadow-[inset_0_1px_2px_rgba(15,18,28,0.16)] dark:bg-[#0c0e13] dark:ring-1 dark:ring-inset dark:ring-white/[0.1]'
+      }`}
+    >
+      <span
+        className={`block h-[16px] w-[16px] rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.35)] transition-transform duration-150 ${
+          checked ? 'translate-x-[16px]' : 'translate-x-0'
+        }`}
+      />
+    </button>
   )
 }
 
@@ -100,13 +141,13 @@ export function NumberInput({
 }) {
   return (
     <div
-      className={`flex h-[28px] items-center rounded-[6px] bg-[#f1f2f5] pr-2 transition-colors focus-within:bg-white focus-within:ring-1 focus-within:ring-[#2563eb] hover:bg-[#e8eaef] dark:bg-[#1a1d24] dark:hover:bg-[#21252f] dark:focus-within:bg-[#15181f] dark:focus-within:ring-[#3b82f6] ${
-        className ?? 'w-[92px]'
+      className={`fs-well flex h-[30px] items-center rounded-[7px] pr-2.5 transition-colors focus-within:border-[#3b82f6] focus-within:ring-2 focus-within:ring-[#3b82f6]/20 ${
+        className ?? 'w-[98px]'
       }`}
     >
       <input
         type="number"
-        className="h-full w-full bg-transparent px-2 text-right text-[11.5px] font-medium tabular-nums text-[#14161c] outline-none dark:text-[#eef0f4]"
+        className="h-full w-full bg-transparent px-2 text-right font-mono text-[12px] font-medium tabular-nums text-[#14171f] outline-none dark:text-[#f0f3f8]"
         value={Number.isFinite(value) ? value : 0}
         min={min}
         max={max}
@@ -118,7 +159,7 @@ export function NumberInput({
         }}
       />
       {suffix ? (
-        <span className="shrink-0 select-none text-[10px] font-medium text-[#808694] dark:text-[#6f7787]">
+        <span className="shrink-0 select-none font-mono text-[11px] font-medium text-[#7b8394] dark:text-[#747d90]">
           {suffix}
         </span>
       ) : null}
@@ -205,7 +246,7 @@ export function Readout({ label, value }: { label: string; value: string }) {
   return (
     <div className="fs-field">
       <span className="fs-label">{label}</span>
-      <span className="text-[11.5px] font-medium tabular-nums text-[#1c1f28] dark:text-[#e2e5ec]">
+      <span className="font-mono text-[12px] font-medium tabular-nums text-[#181b24] dark:text-[#e6eaf2]">
         {value}
       </span>
     </div>
@@ -224,23 +265,23 @@ export function Stepper({
   onChange: (next: number) => void
 }) {
   return (
-    <div className="inline-flex h-[28px] items-center overflow-hidden rounded-[6px] bg-[#f1f2f5] dark:bg-[#1a1d24] dark:ring-1 dark:ring-inset dark:ring-white/[0.05]">
+    <div className="fs-well inline-flex h-[30px] items-center overflow-hidden rounded-[7px]">
       <button
         type="button"
         disabled={value <= min}
         onClick={() => onChange(Math.max(min, value - 1))}
-        className="h-full w-[24px] text-[12px] text-[#5e6472] transition-colors hover:bg-[#e4e6ec] disabled:opacity-35 dark:text-[#8c93a3] dark:hover:bg-white/[0.07]"
+        className="h-full w-[26px] font-mono text-[13px] text-[#5d6473] transition-colors hover:bg-black/[0.05] disabled:opacity-30 dark:text-[#9098aa] dark:hover:bg-white/[0.08]"
       >
         −
       </button>
-      <span className="min-w-[24px] text-center text-[11.5px] font-semibold tabular-nums text-[#14161c] dark:text-[#eef0f4]">
+      <span className="min-w-[26px] text-center font-mono text-[12px] font-semibold tabular-nums text-[#14171f] dark:text-[#eef1f6]">
         {value}
       </span>
       <button
         type="button"
         disabled={value >= max}
         onClick={() => onChange(Math.min(max, value + 1))}
-        className="h-full w-[24px] text-[12px] text-[#5e6472] transition-colors hover:bg-[#e4e6ec] disabled:opacity-35 dark:text-[#8c93a3] dark:hover:bg-white/[0.07]"
+        className="h-full w-[26px] font-mono text-[13px] text-[#5d6473] transition-colors hover:bg-black/[0.05] disabled:opacity-30 dark:text-[#9098aa] dark:hover:bg-white/[0.08]"
       >
         +
       </button>

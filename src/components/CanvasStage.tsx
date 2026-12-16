@@ -1291,18 +1291,18 @@ export function CanvasStage({
           >
             {/* 纸幅外物理规格浮标（不进入任何导出，类似 Figma Artboard 标题） */}
             <div
-              className="pointer-events-none absolute left-0 flex items-center gap-2 whitespace-nowrap text-[#646975] dark:text-[#7e8699]"
+              className="pointer-events-none absolute left-0 flex items-center gap-2 whitespace-nowrap text-[#646b7a] dark:text-[#7c8599]"
               style={{
                 top: -22 / Math.max(0.35, view.zoom),
-                fontSize: `${10.5 / Math.max(0.35, view.zoom)}px`,
+                fontSize: `${11 / Math.max(0.35, view.zoom)}px`,
                 lineHeight: 1.2,
               }}
             >
-              <span className="font-medium tabular-nums">
+              <span className="font-mono font-medium tabular-nums">
                 {round1(computed.canvasW)} × {round1(computed.canvasH)} mm
               </span>
               <span className="opacity-50">·</span>
-              <span className="opacity-80">印刷实幅画板</span>
+              <span className="opacity-85">印刷实幅画板</span>
             </div>
             {panels.map((panel, index) => {
               const rect = computed.rects[index]
@@ -1767,27 +1767,27 @@ export function CanvasStage({
         </div>
       </div>
 
-      {/* 极细底部状态栏（28px）：离线状态 | 缩放胶囊 | 实时物理毫米坐标 */}
-      <footer className="studio-surface flex h-[28px] shrink-0 items-center justify-between border-t px-3.5 text-[11px] text-[#646975] dark:text-[#8c93a3]">
+      {/* 极细底部状态栏（30px）：离线状态 | 精加工缩放胶囊 | 实时物理毫米坐标 */}
+      <footer className="studio-surface flex h-[30px] shrink-0 items-center justify-between border-t px-3.5 text-[11.5px] text-[#646b7a] dark:text-[#8c94a8]">
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5 font-medium text-[#15803d] dark:text-[#4ade80]">
-            <ShieldCheck size={12} />
+            <ShieldCheck size={13} />
             本地离线 · 0 上传
           </span>
-          <span className="tabular-nums text-[#7c8290]">
+          <span className="font-mono text-[11px] tabular-nums text-[#7c8496]">
             {round1(computed.canvasW)} × {round1(computed.canvasH)} mm
           </span>
           {syncEnabled ? (
-            <span className="rounded-[4px] bg-[#1d5fe0]/10 px-1.5 py-[1px] text-[10px] font-medium text-[#1d5fe0] dark:bg-[#3b82f6]/15 dark:text-[#93c5fd]">
+            <span className="rounded-[5px] bg-[#1d5fe0]/12 px-2 py-[1px] text-[11px] font-medium text-[#1d5fe0] dark:bg-[#3b82f6]/18 dark:text-[#93c5fd]">
               同步 ROI 已开启
             </span>
           ) : null}
         </div>
 
-        <div className="flex items-center gap-0.5 rounded-[6px] bg-[#f1f2f5] px-1 py-0.5 dark:bg-[#1a1d24]">
+        <div className="fs-well flex items-center gap-0.5 rounded-[7px] px-1 py-0.5">
           <button
             type="button"
-            className="rounded-[4px] px-1.5 py-0.5 transition-colors hover:bg-white dark:hover:bg-white/[0.08]"
+            className="rounded-[4px] px-1.5 py-0.5 transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
             onClick={fitToView}
             title="适应窗口"
           >
@@ -1795,25 +1795,25 @@ export function CanvasStage({
           </button>
           <button
             type="button"
-            className="rounded-[4px] px-1.5 py-0.5 text-[10.5px] font-medium transition-colors hover:bg-white dark:hover:bg-white/[0.08]"
+            className="rounded-[4px] px-1.5 py-0.5 font-mono text-[11px] font-medium transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
             onClick={() => commitView({ zoom: 1, x: 0, y: 0 })}
           >
             100%
           </button>
           <button
             type="button"
-            className="rounded-[4px] px-1 py-0.5 transition-colors hover:bg-white dark:hover:bg-white/[0.08]"
+            className="rounded-[4px] px-1 py-0.5 transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
             onClick={() => zoomBy(1 / 1.25)}
             aria-label="缩小"
           >
             <Minus size={11} />
           </button>
-          <span className="w-[40px] text-center text-[10.5px] font-semibold tabular-nums text-[#14161c] dark:text-[#eef0f4]">
+          <span className="w-[42px] text-center font-mono text-[11px] font-semibold tabular-nums text-[#14171f] dark:text-[#eef1f6]">
             {Math.round(view.zoom * 100)}%
           </span>
           <button
             type="button"
-            className="rounded-[4px] px-1 py-0.5 transition-colors hover:bg-white dark:hover:bg-white/[0.08]"
+            className="rounded-[4px] px-1 py-0.5 transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
             onClick={() => zoomBy(1.25)}
             aria-label="放大"
           >
@@ -1821,7 +1821,7 @@ export function CanvasStage({
           </button>
         </div>
 
-        <div className="w-[152px] text-right text-[10.5px] font-medium tabular-nums text-[#7c8290]">
+        <div className="w-[168px] text-right font-mono text-[11px] font-medium tabular-nums text-[#7c8496]">
           {cursorMM
             ? `X ${round1(cursorMM.x).toFixed(1)} · Y ${round1(cursorMM.y).toFixed(1)} mm`
             : '—'}

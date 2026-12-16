@@ -115,20 +115,20 @@ export function HistogramControl({
   const underPct = (stats.underClippedRatio * 100).toFixed(1)
 
   return (
-    <div className="space-y-2">
-      <div className="overflow-hidden rounded-[7px] ring-1 ring-inset ring-black/15 dark:ring-white/[0.08]">
-        <canvas ref={canvasRef} className="block h-[64px] w-full" />
-        <div className="flex items-center justify-between bg-[#14171f] px-2.5 py-1 text-[10px] font-medium tabular-nums text-[#8d96aa]">
-          <span>欠曝 0：{underPct}%</span>
+    <div className="space-y-2.5">
+      <div className="overflow-hidden rounded-[8px] ring-1 ring-inset ring-black/15 shadow-[inset_0_1px_3px_rgba(0,0,0,0.6)] dark:ring-white/[0.09]">
+        <canvas ref={canvasRef} className="block h-[66px] w-full" />
+        <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#13161e] px-2.5 py-1.5 font-mono text-[10.5px] font-medium tabular-nums text-[#96a0b5]">
+          <span>欠曝 0 · {underPct}%</span>
           <span className={stats.overClippedRatio > 0.025 ? 'font-semibold text-[#f87171]' : ''}>
-            过曝 255：{overPct}%
+            过曝 255 · {overPct}%
           </span>
         </div>
       </div>
 
       <div className="space-y-1.5 pt-0.5">
         <div className="flex items-center gap-2.5">
-          <span className="w-[26px] shrink-0 text-[10.5px] font-medium text-[#646975] dark:text-[#8c93a3]">
+          <span className="w-[28px] shrink-0 font-mono text-[11px] font-medium text-[#646b7a] dark:text-[#9098aa]">
             Min
           </span>
           <input
@@ -142,13 +142,13 @@ export function HistogramControl({
               onChange({ minVal: Math.max(0, v) })
             }}
           />
-          <span className="w-[28px] text-right text-[11px] font-semibold tabular-nums text-[#14161c] dark:text-[#eef0f4]">
+          <span className="w-[30px] text-right font-mono text-[11.5px] font-semibold tabular-nums text-[#14171f] dark:text-[#eef1f6]">
             {adjustments.minVal}
           </span>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <span className="w-[26px] shrink-0 text-[10.5px] font-medium text-[#646975] dark:text-[#8c93a3]">
+          <span className="w-[28px] shrink-0 font-mono text-[11px] font-medium text-[#646b7a] dark:text-[#9098aa]">
             Max
           </span>
           <input
@@ -162,16 +162,17 @@ export function HistogramControl({
               onChange({ maxVal: Math.min(255, v) })
             }}
           />
-          <span className="w-[28px] text-right text-[11px] font-semibold tabular-nums text-[#14161c] dark:text-[#eef0f4]">
+          <span className="w-[30px] text-right font-mono text-[11.5px] font-semibold tabular-nums text-[#14171f] dark:text-[#eef1f6]">
             {adjustments.maxVal}
           </span>
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 pt-0.5">
+      {/* 一体化精细分割按键排 */}
+      <div className="fs-btn-group">
         <button
           type="button"
-          className="fs-btn h-[26px] flex-1 text-[11px]"
+          className="flex-1"
           title="ImageJ 0.2%–99.8% 自动无损线性拉伸"
           onClick={() => onChange({ minVal: stats.autoMin, maxVal: stats.autoMax, gamma: 1 })}
         >
@@ -179,7 +180,7 @@ export function HistogramControl({
         </button>
         <button
           type="button"
-          className="fs-btn h-[26px] px-2.5 text-[11px]"
+          className="px-3 font-mono text-[11px]"
           onClick={() => onChange({ minVal: 0, maxVal: 255, gamma: 1 })}
         >
           复位 0–255
