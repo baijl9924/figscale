@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'vite'
 
 const server = await createServer({
@@ -643,8 +644,44 @@ try {
     'Explicit scaleBarExempt=false must re-enable uncalibrated scalebar warning',
   )
 
+  // 5h) One-click safe palette / vision mode preview must NEVER auto-check cvdChecked
+  const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  assert.ok(
+    !appSource.includes('cvdChecked: true'),
+    'App.tsx must never auto-check checklist.cvdChecked when switching vision modes or clicking fix-cvd',
+  )
+  const magentaPanels = [
+    { ...panels[0], adjustments: { ...typesMod.defaultAdjustments(), lut: 'magenta-cyan' } },
+  ]
+  const methodsMagentaUncheckedEn = qualityMod.generateMethodsDisclosure({
+    lang: 'en',
+    layout,
+    panels: magentaPanels,
+    figureMap,
+    quality: cvdOkQuality,
+    checklist: unchecked,
+  })
+  const methodsMagentaUncheckedZh = qualityMod.generateMethodsDisclosure({
+    lang: 'zh',
+    layout,
+    panels: magentaPanels,
+    figureMap,
+    quality: cvdOkQuality,
+    checklist: unchecked,
+  })
+  assert.ok(
+    methodsMagentaUncheckedEn.includes('Author confirmation pending') &&
+      !methodsMagentaUncheckedEn.includes('author confirmed color accessibility'),
+    'Applying magenta-cyan LUT alone must not claim EN CVD/grayscale verification',
+  )
+  assert.ok(
+    methodsMagentaUncheckedZh.includes('待作者确认') &&
+      !methodsMagentaUncheckedZh.includes('作者已确认完成 Machado (2009) 色盲与 BT.709 灰度'),
+    'Applying magenta-cyan LUT alone must not claim ZH CVD/grayscale verification',
+  )
+
   console.log(
-    'PASS [P0/P1 Bugfixes]: HiLo grayscale clipping, cvd-ok Methods fix, EN Legend parens, inverted ZNCC, Illustrator SVG, Reviewer HTML alignment/SHA-256, WB exempt toggle',
+    'PASS [P0/P1 Bugfixes]: HiLo grayscale clipping, cvd-ok Methods fix, EN Legend parens, inverted ZNCC, Illustrator SVG, Reviewer HTML alignment/SHA-256, WB exempt toggle, manual-only cvdChecked sign-off',
   )
 } finally {
   await server.close()

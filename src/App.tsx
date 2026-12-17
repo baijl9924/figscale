@@ -571,23 +571,11 @@ export default function App() {
   }, [editingSheetId, editingTitle])
 
   /* ---------------- 场景加载 / 本地导入 / 清空 ---------------- */
-  const handleVisionModeChange = useCallback(
-    (mode: VisionMode) => {
-      setVisionMode(mode)
-      // 仅当作者真实切换到色盲或灰度核验视图时，自动标记已执行色觉/灰度可读性核验
-      if (
-        mode === 'grayscale' ||
-        mode === 'deuteranopia' ||
-        mode === 'protanopia' ||
-        mode === 'tritanopia'
-      ) {
-        updateActiveSheet((s) =>
-          s.checklist.cvdChecked ? s : { ...s, checklist: { ...s.checklist, cvdChecked: true } },
-        )
-      }
-    },
-    [updateActiveSheet],
-  )
+  const handleVisionModeChange = useCallback((mode: VisionMode) => {
+    // 切换色盲/灰度/HiLo 预览视图绝不代作者自动勾选核验清单；
+    // 必须由作者分别完成色盲与黑白灰度目视复核后手动签认。
+    setVisionMode(mode)
+  }, [])
 
   const handleLoadScene = useCallback(
     async (sceneId: DemoSceneId) => {
@@ -1228,10 +1216,10 @@ export default function App() {
       if (action.type === 'fix-cvd') {
         pushHistory()
         handlePanelAdjustmentsChange(action.panelId, { lut: 'magenta-cyan' })
-        handleVisionModeChange('deuteranopia')
+        setVisionMode('deuteranopia')
         setSplitCurtain(true)
         setSelectedPanelId(action.panelId)
-        setNotice('已转为品红 / 青色盲安全通道，并开启绿盲分屏对比帘供核验')
+        setNotice('已转为品红 / 青安全配色并开启绿盲分屏帘；请复核色盲与黑白灰度后手动勾选确认清单')
       } else if (action.type === 'crop-strip') {
         const panel = panels.find((p) => p.id === action.panelId)
         const fig = panel?.figureId ? figureMap.get(panel.figureId) : undefined
@@ -1257,7 +1245,6 @@ export default function App() {
     [
       pushHistory,
       handlePanelAdjustmentsChange,
-      handleVisionModeChange,
       panels,
       figureMap,
       handleSplitChannels,

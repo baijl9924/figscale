@@ -261,7 +261,7 @@ export function RightPanel({
     {
       key: 'cvdChecked',
       label: '已完成色盲与黑白灰度可读性核验',
-      sub: '切过色盲/灰度核验视图自动勾选，也可人工确认',
+      sub: '请分别切至顶栏色盲模拟与黑白灰度视图复核后手动勾选，系统不会自动代勾',
     },
     {
       key: 'rawArchived',
