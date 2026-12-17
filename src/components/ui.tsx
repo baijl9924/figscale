@@ -147,6 +147,19 @@ export function NumberInput({
   suffix?: string
   className?: string
 }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const displayValue = draft ?? String(Number.isFinite(value) ? value : 0)
+
+  const commitDraft = (raw: string) => {
+    const trimmed = raw.trim()
+    setDraft(null)
+    if (!trimmed) return
+    const next = Number(trimmed)
+    if (!Number.isFinite(next)) return
+    const clamped = Math.min(max, Math.max(min, next))
+    if (clamped !== value) onChange(clamped)
+  }
+
   return (
     <div
       className={`fs-well flex h-[30px] items-center rounded-[7px] pr-2.5 transition-colors focus-within:border-[#3b82f6] focus-within:ring-2 focus-within:ring-[#3b82f6]/20 ${
@@ -156,14 +169,29 @@ export function NumberInput({
       <input
         type="number"
         className="h-full w-full bg-transparent px-2 text-right font-mono text-[12px] font-medium tabular-nums text-[#14171f] outline-none dark:text-[#f0f3f8]"
-        value={Number.isFinite(value) ? value : 0}
+        value={displayValue}
         min={min}
         max={max}
         step={step}
+        onFocus={() => setDraft(String(Number.isFinite(value) ? value : 0))}
         onChange={(e) => {
-          const next = Number(e.target.value)
-          if (Number.isNaN(next)) return
-          onChange(Math.min(max, Math.max(min, next)))
+          const raw = e.target.value
+          setDraft(raw)
+          if (raw.trim() === '') return
+          const next = Number(raw)
+          if (Number.isFinite(next) && next >= min && next <= max && next !== value) {
+            onChange(next)
+          }
+        }}
+        onBlur={(e) => commitDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            commitDraft(e.currentTarget.value)
+            e.currentTarget.blur()
+          } else if (e.key === 'Escape') {
+            setDraft(null)
+            e.currentTarget.blur()
+          }
         }}
       />
       {suffix ? (

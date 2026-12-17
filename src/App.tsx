@@ -41,6 +41,7 @@ import {
 import { suggestBarLength } from './lib/scalebar'
 import { detectBakedScaleBar } from './lib/scalebarDetect'
 import { nextFrame, panelLabel, uid } from './lib/utils'
+import { isMonochromeCanvas } from './lib/vision'
 import type {
   AnnotationKind,
   EditorSnapshot,
@@ -84,12 +85,15 @@ interface SidebarPrefs {
   rightOpen: boolean
 }
 
+const COMPACT_BREAKPOINT = 960
+
 function readSidebarPrefs(): SidebarPrefs {
+  const isCompactNow = typeof window !== 'undefined' && window.innerWidth < COMPACT_BREAKPOINT
   const fallback: SidebarPrefs = {
     leftW: LEFT_DEFAULT_W,
     rightW: RIGHT_DEFAULT_W,
-    leftOpen: true,
-    rightOpen: true,
+    leftOpen: !isCompactNow,
+    rightOpen: !isCompactNow,
   }
   if (typeof window === 'undefined') return fallback
   try {
@@ -99,8 +103,9 @@ function readSidebarPrefs(): SidebarPrefs {
     return {
       leftW: clamp(Number(parsed.leftW) || LEFT_DEFAULT_W, LEFT_MIN_W, LEFT_MAX_W),
       rightW: clamp(Number(parsed.rightW) || RIGHT_DEFAULT_W, RIGHT_MIN_W, RIGHT_MAX_W),
-      leftOpen: parsed.leftOpen !== false,
-      rightOpen: parsed.rightOpen !== false,
+      // 窄屏/移动端启动时始终默认收起侧栏，避免压扁主画布为 0px
+      leftOpen: isCompactNow ? false : parsed.leftOpen !== false,
+      rightOpen: isCompactNow ? false : parsed.rightOpen !== false,
     }
   } catch {
     return fallback
@@ -174,6 +179,16 @@ const LUT_SYNC_KEYS: Array<keyof PanelAdjustments> = [
   'showColorbar',
 ]
 
+const DISCRETE_ADJ_KEYS: Array<keyof PanelAdjustments> = [
+  'invert',
+  'rotation',
+  'cropBottomPx',
+  'channelMode',
+  'lut',
+  'showColorbar',
+  'lutLocked',
+]
+
 function newPanel(index: number, colSpan = 1, rowSpan = 1): PanelSlot {
   return {
     id: uid('panel'),
@@ -217,7 +232,12 @@ function relabel(panels: PanelSlot[]): PanelSlot[] {
 }
 
 function cloneSnapshot(s: EditorSnapshot): EditorSnapshot {
-  return structuredClone(s)
+  return {
+    sheets: structuredClone(s.sheets),
+    activeSheetId: s.activeSheetId,
+    // 浅拷贝素材元数据（保留离屏 canvas 引用），避免清空/删除/校准后撤销丢失图片或标尺
+    figures: s.figures ? s.figures.map((f) => ({ ...f })) : undefined,
+  }
 }
 
 interface AutoSnappedCalib {
@@ -261,16 +281,50 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null)
   const [fileDragOver, setFileDragOver] = useState(false)
 
-  // 左右侧栏宽度与展开状态（支持拖拽改宽、双击复位、一键折叠并持久化）
+  // 左右侧栏宽度与展开状态（支持拖拽改宽、双击复位、一键折叠并持久化；窄屏自动转浮层抽屉）
   const [sidebar, setSidebar] = useState<SidebarPrefs>(readSidebarPrefs)
+  const [viewportW, setViewportW] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440,
+  )
+  const isCompact = viewportW < COMPACT_BREAKPOINT
+  const wasCompactRef = useRef(isCompact)
 
   useEffect(() => {
+    const onResize = () => {
+      const w = window.innerWidth
+      setViewportW(w)
+      const nowCompact = w < COMPACT_BREAKPOINT
+      if (nowCompact && !wasCompactRef.current) {
+        setSidebar((prev) => ({ ...prev, leftOpen: false, rightOpen: false }))
+      }
+      wasCompactRef.current = nowCompact
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  // 中等桌面宽度（960–1240px）自动压缩展示侧栏宽度，保证主画布始终至少保留 360px
+  const effectiveLeftW = isCompact
+    ? Math.min(288, Math.max(240, viewportW - 48))
+    : Math.min(
+        sidebar.leftW,
+        Math.max(LEFT_MIN_W, viewportW - (sidebar.rightOpen ? RIGHT_MIN_W : 0) - 360),
+      )
+  const effectiveRightW = isCompact
+    ? Math.min(320, Math.max(268, viewportW - 36))
+    : Math.min(
+        sidebar.rightW,
+        Math.max(RIGHT_MIN_W, viewportW - (sidebar.leftOpen ? effectiveLeftW : 0) - 360),
+      )
+
+  useEffect(() => {
+    if (isCompact) return
     try {
       window.localStorage.setItem(SIDEBAR_STORAGE_KEY, JSON.stringify(sidebar))
     } catch {
       // ignore storage quota errors
     }
-  }, [sidebar])
+  }, [sidebar, isCompact])
 
   const resizeLeft = useCallback((delta: number) => {
     setSidebar((prev) => {
@@ -323,8 +377,9 @@ export default function App() {
     (): EditorSnapshot => ({
       sheets,
       activeSheetId: activeSheet.id,
+      figures,
     }),
-    [sheets, activeSheet.id],
+    [sheets, activeSheet.id, figures],
   )
 
   const pushHistory = useCallback(() => {
@@ -335,6 +390,9 @@ export default function App() {
   }, [currentSnapshot, syncHistoryFlags])
 
   const applySnapshot = useCallback((snap: EditorSnapshot) => {
+    if (snap.figures) {
+      setFigures(snap.figures)
+    }
     if (snap.sheets.length > 0) {
       setSheets(snap.sheets)
       setActiveSheetId(snap.activeSheetId || snap.sheets[0].id)
@@ -681,10 +739,12 @@ export default function App() {
           }
           return newPanel(idx, slot.colSpan, slot.rowSpan)
         })
+        const keptIds = new Set(next.map((p) => p.id))
         return {
           ...s,
           layout: { ...s.layout, grid: { ...s.layout.grid, cols: tpl.cols } },
           panels: relabel(next),
+          insets: s.insets.filter((i) => keptIds.has(i.sourcePanelId)),
         }
       })
       setNotice(`已应用「${tpl.label}」跨栏版式`)
@@ -838,6 +898,7 @@ export default function App() {
 
   const handlePanelScaleBarChange = useCallback(
     (panelId: string, patch: Partial<PanelScaleBar>) => {
+      pushHistory()
       updateActiveSheet((s) => ({
         ...s,
         panels: s.panels.map((p) =>
@@ -845,12 +906,15 @@ export default function App() {
         ),
       }))
     },
-    [updateActiveSheet],
+    [pushHistory, updateActiveSheet],
   )
 
   // QUAREP-LiMi 对照组公平锁（Matched LUT Lock）：同锁组面板严格共享 Min/Max/Gamma/LUT 参数
   const handlePanelAdjustmentsChange = useCallback(
     (panelId: string, patch: Partial<PanelAdjustments>) => {
+      if (DISCRETE_ADJ_KEYS.some((k) => k in patch)) {
+        pushHistory()
+      }
       updateActiveSheet((s) => {
         const target = s.panels.find((p) => p.id === panelId)
         if (!target) return s
@@ -906,7 +970,7 @@ export default function App() {
         }
       })
     },
-    [updateActiveSheet],
+    [pushHistory, updateActiveSheet],
   )
 
   const handleAddPanel = useCallback(() => {
@@ -956,6 +1020,11 @@ export default function App() {
       const srcPanel = panels.find((p) => p.id === panelId)
       const fig = srcPanel?.figureId ? figureMap.get(srcPanel.figureId) : undefined
       if (!srcPanel || !fig) return
+
+      if (isMonochromeCanvas(fig.canvas)) {
+        setNotice(`「${fig.name}」为灰度/单色图像，无需拆分荧光通道；请选择双/多通道荧光图后再试`)
+        return
+      }
 
       pushHistory()
       const suggestedBar = suggestBarLength(fig)
@@ -1029,14 +1098,24 @@ export default function App() {
         return
       }
 
-      // 若之前已裁切底部黑条或旋转图像，先临时恢复原图坐标，确保吸附标尺线与底部条精准重合
-      if (panel.adjustments.cropBottomPx > 0 || panel.adjustments.rotation !== 0) {
+      // 若之前已裁切黑条、旋转图像或使用裁切填满/缩放导致底部旧标尺不可见，先临时恢复完整原图视图以便精准对齐
+      if (
+        panel.adjustments.cropBottomPx > 0 ||
+        panel.adjustments.rotation !== 0 ||
+        panel.fit === 'cover' ||
+        panel.viewport.zoom > 1.01
+      ) {
         pushHistory()
         updateActiveSheet((s) => ({
           ...s,
           panels: s.panels.map((p) =>
             p.id === panelId
-              ? { ...p, adjustments: { ...p.adjustments, cropBottomPx: 0, rotation: 0 } }
+              ? {
+                  ...p,
+                  fit: 'contain',
+                  viewport: defaultViewport(),
+                  adjustments: { ...p.adjustments, cropBottomPx: 0, rotation: 0 },
+                }
               : p,
           ),
         }))
@@ -1227,14 +1306,16 @@ export default function App() {
             scaleBarConfig,
             insets,
           })
-        const methodsDisclosure = generateMethodsDisclosure({
-          lang: 'en',
-          layout,
-          panels,
-          figureMap,
-          quality,
-          checklist,
-        })
+        const methodsDisclosure =
+          activeSheet.methodsText?.trim() ||
+          generateMethodsDisclosure({
+            lang: 'en',
+            layout,
+            panels,
+            figureMap,
+            quality,
+            checklist,
+          })
 
         if (format === 'pdf') {
           await downloadFigurePdf(input, dpi)
@@ -1296,6 +1377,7 @@ export default function App() {
       legendText,
       layout,
       activeSheet.title,
+      activeSheet.methodsText,
       quality,
       checklist,
     ],
@@ -1411,18 +1493,31 @@ export default function App() {
         busy={busy !== null}
       />
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        {isCompact && (sidebar.leftOpen || sidebar.rightOpen) ? (
+          <div
+            className="fixed inset-0 top-[48px] z-30 bg-black/45"
+            onClick={() => setSidebar((prev) => ({ ...prev, leftOpen: false, rightOpen: false }))}
+            aria-hidden="true"
+          />
+        ) : null}
+
         {sidebar.leftOpen ? (
           <>
             <LeftPanel
-              width={sidebar.leftW}
+              width={effectiveLeftW}
+              isDrawer={isCompact}
+              onCloseDrawer={() => setSidebar((prev) => ({ ...prev, leftOpen: false }))}
               figures={figures}
               armedFigureId={armedFigureId}
               layout={layout}
               panelCount={panels.length}
               busy={busy !== null}
               activeSceneId={activeSceneId}
-              onLoadScene={(id) => void handleLoadScene(id)}
+              onLoadScene={(id) => {
+                if (isCompact) setSidebar((prev) => ({ ...prev, leftOpen: false }))
+                void handleLoadScene(id)
+              }}
               onImportFiles={(files) => void handleImportFiles(files)}
               onArmFigure={setArmedFigureId}
               onRemoveFigure={handleRemoveFigure}
@@ -1433,11 +1528,13 @@ export default function App() {
               onLayoutChange={handleLayoutChange}
               onGridChange={handleGridChange}
             />
-            <SidebarResizer
-              side="left"
-              onResize={resizeLeft}
-              onReset={() => setSidebar((prev) => ({ ...prev, leftW: LEFT_DEFAULT_W }))}
-            />
+            {!isCompact ? (
+              <SidebarResizer
+                side="left"
+                onResize={resizeLeft}
+                onReset={() => setSidebar((prev) => ({ ...prev, leftW: LEFT_DEFAULT_W }))}
+              />
+            ) : null}
           </>
         ) : null}
 
@@ -1447,7 +1544,13 @@ export default function App() {
             <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
               <button
                 type="button"
-                onClick={() => setSidebar((prev) => ({ ...prev, leftOpen: !prev.leftOpen }))}
+                onClick={() =>
+                  setSidebar((prev) => ({
+                    ...prev,
+                    leftOpen: !prev.leftOpen,
+                    rightOpen: isCompact ? false : prev.rightOpen,
+                  }))
+                }
                 title={sidebar.leftOpen ? '收起左侧素材与版式栏' : '展开左侧素材与版式栏'}
                 aria-label={sidebar.leftOpen ? '收起左侧栏' : '展开左侧栏'}
                 className={`mr-0.5 inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] transition-colors ${
@@ -1542,7 +1645,13 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setSidebar((prev) => ({ ...prev, rightOpen: !prev.rightOpen }))}
+                onClick={() =>
+                  setSidebar((prev) => ({
+                    ...prev,
+                    rightOpen: !prev.rightOpen,
+                    leftOpen: isCompact ? false : prev.leftOpen,
+                  }))
+                }
                 title={sidebar.rightOpen ? '收起右侧属性与质检栏' : '展开右侧属性与质检栏'}
                 aria-label={sidebar.rightOpen ? '收起右侧栏' : '展开右侧栏'}
                 className={`inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] transition-colors ${
@@ -1617,13 +1726,17 @@ export default function App() {
 
         {sidebar.rightOpen ? (
           <>
-            <SidebarResizer
-              side="right"
-              onResize={resizeRight}
-              onReset={() => setSidebar((prev) => ({ ...prev, rightW: RIGHT_DEFAULT_W }))}
-            />
+            {!isCompact ? (
+              <SidebarResizer
+                side="right"
+                onResize={resizeRight}
+                onReset={() => setSidebar((prev) => ({ ...prev, rightW: RIGHT_DEFAULT_W }))}
+              />
+            ) : null}
             <RightPanel
-              width={sidebar.rightW}
+              width={effectiveRightW}
+              isDrawer={isCompact}
+              onCloseDrawer={() => setSidebar((prev) => ({ ...prev, rightOpen: false }))}
               sheetId={activeSheet.id}
               sheetTitle={activeSheet.title}
           dark={theme === 'dark'}
@@ -1647,16 +1760,40 @@ export default function App() {
           }
           legendText={legendText}
           onLegendChange={(text) => updateActiveSheet((s) => ({ ...s, legendText: text }))}
+          methodsText={activeSheet.methodsText ?? ''}
+          onMethodsChange={(text) => updateActiveSheet((s) => ({ ...s, methodsText: text }))}
           onStartCalibrate={() => setTool('calibrate')}
           onAutoSnapScaleBar={handleAutoSnapScaleBar}
           onStartInset={() => setTool('inset')}
           onSplitChannels={handleSplitChannels}
-          onLabelConfigChange={(patch) =>
-            updateActiveSheet((s) => ({ ...s, labelConfig: { ...s.labelConfig, ...patch } }))
-          }
-          onScaleBarConfigChange={(patch) =>
+          onLabelConfigChange={(patch) => {
+            pushHistory()
+            updateActiveSheet((s) => {
+              const nextLabel = { ...s.labelConfig, ...patch }
+              // 切换至「外左上」标号时，若页边距或面板间距小于 5mm 则自动留足外部字号空间，避免裁切/碰撞
+              const needSpace =
+                patch.anchor === 'outside' &&
+                (s.layout.grid.marginMM < 5 || s.layout.grid.gapMM < 5)
+              const nextLayout = needSpace
+                ? {
+                    ...s.layout,
+                    grid: {
+                      ...s.layout.grid,
+                      marginMM: Math.max(s.layout.grid.marginMM, 5),
+                      gapMM: Math.max(s.layout.grid.gapMM, 5),
+                    },
+                  }
+                : s.layout
+              return { ...s, labelConfig: nextLabel, layout: nextLayout }
+            })
+            if (patch.anchor === 'outside' && (layout.grid.marginMM < 5 || layout.grid.gapMM < 5)) {
+              setNotice('已自动将页边距与间距扩至 5 mm，确保外左上标号清晰不裁切')
+            }
+          }}
+          onScaleBarConfigChange={(patch) => {
+            pushHistory()
             updateActiveSheet((s) => ({ ...s, scaleBarConfig: { ...s.scaleBarConfig, ...patch } }))
-          }
+          }}
           onPanelScaleBarChange={handlePanelScaleBarChange}
           onPanelAdjustmentsChange={handlePanelAdjustmentsChange}
           onPanelChange={handlePanelChange}

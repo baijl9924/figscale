@@ -12,6 +12,7 @@ import {
   Ruler,
   Scissors,
   Trash2,
+  X,
   XCircle,
   Zap,
 } from 'lucide-react'
@@ -51,7 +52,6 @@ import type {
 import {
   MAX_VIEWPORT_ZOOM,
   MIN_VIEWPORT_ZOOM,
-  defaultAdjustments,
   defaultViewport,
 } from '../types'
 import { HistogramControl } from './HistogramControl'
@@ -69,6 +69,8 @@ import {
 
 interface RightPanelProps {
   width: number
+  isDrawer?: boolean
+  onCloseDrawer?: () => void
   sheetId: string
   sheetTitle: string
   dark: boolean
@@ -90,6 +92,8 @@ interface RightPanelProps {
   onChecklistChange: (patch: Partial<IntegrityChecklist>) => void
   legendText: string
   onLegendChange: (text: string) => void
+  methodsText: string
+  onMethodsChange: (text: string) => void
   onStartCalibrate: () => void
   onAutoSnapScaleBar: (panelId: string) => void
   onStartInset: () => void
@@ -131,7 +135,8 @@ const SHORT_LUT_NAME: Record<ScientificLutId, string> = {
 
 export function RightPanel({
   width,
-  sheetId,
+  isDrawer = false,
+  onCloseDrawer,
   sheetTitle,
   dark,
   layout,
@@ -152,6 +157,8 @@ export function RightPanel({
   onChecklistChange,
   legendText,
   onLegendChange,
+  methodsText,
+  onMethodsChange,
   onStartCalibrate,
   onAutoSnapScaleBar,
   onStartInset,
@@ -174,12 +181,7 @@ export function RightPanel({
 }: RightPanelProps) {
   const [tab, setTab] = useState<'inspect' | 'style' | 'quality'>('inspect')
   const [docMode, setDocMode] = useState<'legend' | 'methods'>('legend')
-  const [methodsBySheet, setMethodsBySheet] = useState<Record<string, string>>({})
   const [copied, setCopied] = useState(false)
-
-  const methodsText = methodsBySheet[sheetId] ?? ''
-  const setMethodsText = (next: string) =>
-    setMethodsBySheet((prev) => ({ ...prev, [sheetId]: next }))
 
   const issueCount = quality.errorCount + quality.warnCount
 
@@ -238,7 +240,7 @@ export function RightPanel({
         }),
       )
     } else {
-      setMethodsText(
+      onMethodsChange(
         generateMethodsDisclosure({
           lang,
           layout,
@@ -322,15 +324,23 @@ export function RightPanel({
   )
 
   const selectedLutDef = selectedPanel ? SCIENTIFIC_LUTS[selectedPanel.adjustments.lut] : null
+  const isSelectedExempt =
+    selectedPanel && selectedFigure
+      ? selectedPanel.scaleBarExempt !== undefined
+        ? selectedPanel.scaleBarExempt
+        : Boolean(selectedFigure.nonMicroscopy)
+      : false
 
   return (
     <aside
-      className="studio-surface flex shrink-0 flex-col border-l"
+      className={`studio-surface flex shrink-0 flex-col border-l ${
+        isDrawer ? 'fixed bottom-0 right-0 top-[48px] z-40 max-w-[90vw] shadow-popover' : ''
+      }`}
       style={{ width }}
     >
       {/* 顶部分段胶囊切换（告别旧版生硬下划线标签） */}
-      <div className="border-b border-[#eceef2] p-2.5 dark:border-white/[0.06]">
-        <div className="fs-seg w-full">
+      <div className="flex items-center gap-1.5 border-b border-[#eceef2] p-2.5 dark:border-white/[0.06]">
+        <div className="fs-seg flex-1">
           <button
             type="button"
             data-active={tab === 'inspect'}
@@ -367,6 +377,16 @@ export function RightPanel({
             )}
           </button>
         </div>
+        {isDrawer && onCloseDrawer ? (
+          <button
+            type="button"
+            onClick={onCloseDrawer}
+            aria-label="关闭右侧栏"
+            className="fs-btn-ghost h-[28px] w-[28px] shrink-0 p-0"
+          >
+            <X size={14} />
+          </button>
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -600,17 +620,11 @@ export function RightPanel({
                           ? selectedFigure.umPerPx * 1000 >= 1
                             ? `${(selectedFigure.umPerPx * 1000).toFixed(1)} nm/px`
                             : `${(selectedFigure.umPerPx * 1000).toFixed(3)} nm/px`
-                          : selectedFigure.nonMicroscopy || selectedPanel.scaleBarExempt
+                          : isSelectedExempt
                             ? '免物理标尺'
                             : '未校准'
                       }
-                      tone={
-                        selectedFigure.umPerPx ||
-                        selectedFigure.nonMicroscopy ||
-                        selectedPanel.scaleBarExempt
-                          ? 'default'
-                          : 'warn'
-                      }
+                      tone={selectedFigure.umPerPx || isSelectedExempt ? 'default' : 'warn'}
                     />
                   </div>
                 ) : null}
@@ -768,7 +782,7 @@ export function RightPanel({
                     {!selectedFigure.umPerPx ? (
                       <Field label="非显微图免标尺">
                         <Switch
-                          checked={Boolean(selectedPanel.scaleBarExempt || selectedFigure.nonMicroscopy)}
+                          checked={isSelectedExempt}
                           onChange={(exempt) => {
                             onPanelChange(selectedPanel.id, { scaleBarExempt: exempt })
                             if (exempt) onPanelScaleBarChange(selectedPanel.id, { enabled: false })
@@ -850,8 +864,16 @@ export function RightPanel({
                       <button
                         type="button"
                         className="text-[10.5px] font-medium text-[#7c8290] transition-colors hover:text-[#14161c] dark:hover:text-white"
+                        title="复位 Min/Max、Gamma、反色与科学色表（保留黑条裁切与旋转）"
                         onClick={() =>
-                          onPanelAdjustmentsChange(selectedPanel.id, defaultAdjustments())
+                          onPanelAdjustmentsChange(selectedPanel.id, {
+                            minVal: 0,
+                            maxVal: 255,
+                            gamma: 1,
+                            invert: false,
+                            lut: 'none',
+                            showColorbar: false,
+                          })
                         }
                       >
                         重置
@@ -1209,6 +1231,14 @@ export function RightPanel({
                   ]}
                 />
               </Field>
+              <Field label="字体">
+                <Select
+                  value={scaleBarConfig.font}
+                  onChange={(v) => onScaleBarConfigChange({ font: v })}
+                  className="w-[144px]"
+                  options={LABEL_FONT_OPTIONS.map((f) => ({ value: f, label: f }))}
+                />
+              </Field>
               <Field label="线宽 / 描边">
                 <NumberInput
                   value={scaleBarConfig.thicknessMM}
@@ -1300,7 +1330,7 @@ export function RightPanel({
                 rows={5}
                 value={activeDocText}
                 onChange={(e) =>
-                  docMode === 'legend' ? onLegendChange(e.target.value) : setMethodsText(e.target.value)
+                  docMode === 'legend' ? onLegendChange(e.target.value) : onMethodsChange(e.target.value)
                 }
                 placeholder={
                   docMode === 'legend'

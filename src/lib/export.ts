@@ -8,16 +8,18 @@ import type {
   LabelConfig,
   LayoutState,
   MmRect,
+  PanelAdjustments,
   PanelSlot,
   ScaleBarConfig,
   ScientificLutId,
+  VisionMode,
 } from '../types'
 import { defaultIntegrityChecklist } from '../types'
 import { drawAnnotation } from './annotations'
 import { createCanvas, ctx2d, drawViewport, makeThumbnail } from './canvas'
 import { computeColorbarBoxMM, drawColorbar, sampleLutStops, SCIENTIFIC_LUTS } from './colormaps'
 import type { QualityReport } from './quality'
-import { mmToPx, MM_PER_INCH, round1 } from './geometry'
+import { clamp, mmToPx, MM_PER_INCH, round1 } from './geometry'
 import { detectInstrumentStrip, getProcessedCanvas } from './imageProcessing'
 import {
   connectorPairs,
@@ -30,6 +32,7 @@ import {
 import { computeLabelBoxMM, drawPanelLabel, formatLabel, PT_TO_MM, PT_TO_PX } from './labels'
 import { contrastHex, drawScaleBar, formatPhysicalLength, scaleBarLengthMM } from './scalebar'
 import { encodeBaselineTiffRgb } from './tiffEncoder'
+import { applyVisionMatrixToImageData, type PixelRect } from './vision'
 
 export const EXPORT_DPI_OPTIONS = [300, 600] as const
 
@@ -236,6 +239,186 @@ export function renderFigureToCanvas(input: FigureRenderInput, dpi: number): HTM
   return canvas
 }
 
+/**
+ * 光学核验离屏渲染：
+ * - `hilo`: 仅对图像面板与放大框内容像素应用 ImageJ HiLo 红蓝诊断（灰度纯白 255 也精准标红），
+ *   纸张留白保持干净浅灰，再将标尺/边框/标注/标号叠绘在上方保持可读；
+ * - 其余色盲/灰度模式：对整张终稿（含色标、标尺与标注）执行线性 Machado (2009) / BT.709 变换。
+ */
+export function renderFigureWithVision(
+  input: FigureRenderInput,
+  dpi: number,
+  mode: Exclude<VisionMode, 'normal'>,
+): HTMLCanvasElement {
+  if (mode !== 'hilo') {
+    const rendered = renderFigureToCanvas(input, dpi)
+    const rctx = ctx2d(rendered)
+    const imgData = rctx.getImageData(0, 0, rendered.width, rendered.height)
+    applyVisionMatrixToImageData(imgData, mode)
+    rctx.putImageData(imgData, 0, 0)
+    return rendered
+  }
+
+  const supersample = dpi / 96
+  const px = (mm: number) => mmToPx(mm) * supersample
+  const { width, height } = exportPixelSize(input.canvasW, input.canvasH, dpi)
+  const canvas = createCanvas(width, height)
+  const ctx = ctx2d(canvas)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
+
+  const { rects, panels, figureMap, labelConfig, scaleBarConfig, insets, annotations } = input
+  const imageRects: PixelRect[] = []
+
+  // 1) 仅绘制面板图像像素
+  panels.forEach((panel, index) => {
+    const rect = rects[index]
+    const figure = panel.figureId ? figureMap.get(panel.figureId) : undefined
+    if (!rect || !figure) return
+    const processed = getProcessedCanvas(figure, panel.adjustments)
+    const rx = px(rect.x)
+    const ry = px(rect.y)
+    const rw = px(rect.w)
+    const rh = px(rect.h)
+    ctx.save()
+    ctx.translate(rx, ry)
+    drawViewport(ctx, processed, rw, rh, panel.fit, panel.viewport)
+    ctx.restore()
+    imageRects.push({ x: rx, y: ry, w: rw, h: rh })
+  })
+
+  // 2) 绘制局部放大框图像像素
+  for (const inset of insets) {
+    const index = panels.findIndex((p) => p.id === inset.sourcePanelId)
+    if (index < 0) continue
+    const panel = panels[index]
+    const figure = panel.figureId ? figureMap.get(panel.figureId) : undefined
+    if (!figure) continue
+    const hMM = insetHeightMM(inset, figure, panel.adjustments)
+    const bx = px(inset.xMM)
+    const by = px(inset.yMM)
+    const bw = px(inset.wMM)
+    const bh = px(hMM)
+    ctx.save()
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(bx, by, bw, bh)
+    ctx.translate(bx, by)
+    drawInsetContent(ctx, figure, inset.roi, bw, bh, panel.adjustments)
+    ctx.restore()
+    imageRects.push({ x: bx, y: by, w: bw, h: bh })
+  }
+
+  // 3) 仅在图像面板/放大框像素内执行 HiLo 红蓝诊断（灰度过曝 255 准确标红，画板留白保持浅灰）
+  const imgData = ctx.getImageData(0, 0, width, height)
+  applyVisionMatrixToImageData(imgData, 'hilo', imageRects)
+  ctx.putImageData(imgData, 0, 0)
+
+  // 4) 叠绘色标、角标、标尺、放大框连线与面板标号，保持 UI 叠加元素清晰不被染红
+  panels.forEach((panel, index) => {
+    const rect = rects[index]
+    const figure = panel.figureId ? figureMap.get(panel.figureId) : undefined
+    if (!rect || !figure) return
+    if (panel.adjustments.showColorbar && SCIENTIFIC_LUTS[panel.adjustments.lut]?.table) {
+      const cb = computeColorbarBoxMM(rect)
+      drawColorbar(
+        ctx,
+        panel.adjustments.lut,
+        px(cb.x),
+        px(cb.y),
+        px(cb.w),
+        px(cb.h),
+        cb.fontPt * PT_TO_PX * supersample,
+      )
+    }
+    if (panel.headerTag?.trim()) {
+      drawPanelHeaderTag(ctx, panel.headerTag.trim(), rect, supersample)
+    }
+    if (scaleBarConfig.enabled && panel.scaleBar.enabled && figure.umPerPx) {
+      const barMM = scaleBarLengthMM(
+        panel.scaleBar,
+        figure,
+        rect,
+        panel.fit,
+        panel.viewport,
+        panel.adjustments,
+      )
+      if (barMM > 0) drawScaleBar(ctx, panel.scaleBar.lengthUM, barMM, rect, scaleBarConfig, supersample)
+    }
+  })
+
+  for (const inset of insets) {
+    const index = panels.findIndex((p) => p.id === inset.sourcePanelId)
+    if (index < 0) continue
+    const rect = rects[index]
+    const panel = panels[index]
+    const figure = panel.figureId ? figureMap.get(panel.figureId) : undefined
+    if (!rect || !figure) continue
+    const map: InsetMapContext = {
+      rect,
+      figure,
+      fit: panel.fit,
+      viewport: panel.viewport,
+      adjustments: panel.adjustments,
+    }
+    const roiRect = roiPaperMM(map, inset.roi)
+    const box: MmRect = {
+      x: inset.xMM,
+      y: inset.yMM,
+      w: inset.wMM,
+      h: insetHeightMM(inset, figure, panel.adjustments),
+    }
+    ctx.save()
+    ctx.strokeStyle = inset.color
+    ctx.lineWidth = Math.max(1, px(Math.max(0.24, inset.borderMM * 0.85)))
+    ctx.strokeRect(px(roiRect.x), px(roiRect.y), px(roiRect.w), px(roiRect.h))
+    ctx.restore()
+    if (inset.connect) {
+      ctx.save()
+      ctx.strokeStyle = inset.color
+      ctx.lineWidth = Math.max(1, px(Math.max(0.2, inset.borderMM * 0.65)))
+      ctx.globalAlpha = 0.88
+      for (const [a, b] of connectorPairs(roiRect, box)) {
+        ctx.beginPath()
+        ctx.moveTo(px(a.x), px(a.y))
+        ctx.lineTo(px(b.x), px(b.y))
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+    const miniBar = insetMiniScaleBar(inset, figure, panel.adjustments)
+    if (miniBar && scaleBarConfig.enabled) {
+      drawScaleBar(ctx, miniBar.lengthUM, miniBar.barMM, box, scaleBarConfig, supersample, true)
+    }
+    ctx.save()
+    ctx.strokeStyle = inset.color
+    ctx.lineWidth = Math.max(1, px(inset.borderMM))
+    ctx.strokeRect(px(box.x), px(box.y), px(box.w), px(box.h))
+    ctx.restore()
+  }
+
+  for (const ann of annotations) {
+    drawAnnotation(ctx, ann, supersample)
+  }
+
+  if (labelConfig.enabled) {
+    panels.forEach((panel, index) => {
+      const rect = rects[index]
+      if (!rect) return
+      drawPanelLabel(
+        ctx,
+        formatLabel(panel.label, labelConfig.style),
+        rect,
+        labelConfig,
+        supersample,
+        input.canvasW,
+        input.canvasH,
+      )
+    })
+  }
+
+  return canvas
+}
+
 /* ---------------- PNG pHYs DPI 注入 ---------------- */
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
@@ -325,6 +508,33 @@ function escXml(s: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+/** 生成 Illustrator / Inkscape / 浏览器全兼容的描边文字（避免 AI 不支持 paint-order="stroke" 导致描边压字） */
+function svgOutlinedText(opts: {
+  x: number
+  y: number
+  text: string
+  fontFamily: string
+  fontSize: number
+  fontWeight: string
+  fill: string
+  anchor?: 'start' | 'end'
+  outlineColor?: string
+  outlineWidth?: number
+}): string {
+  const anchorAttr = opts.anchor ? ` text-anchor="${opts.anchor}"` : ''
+  const common = `x="${opts.x.toFixed(3)}" y="${opts.y.toFixed(3)}"${anchorAttr} font-family="${escXml(opts.fontFamily)}" font-size="${opts.fontSize.toFixed(3)}" font-weight="${opts.fontWeight}"`
+  const content = escXml(opts.text)
+  const parts: string[] = []
+  if (opts.outlineColor && (opts.outlineWidth ?? 0) > 0) {
+    parts.push(
+      `<text ${common} fill="none" stroke="${escXml(opts.outlineColor)}" stroke-width="${(opts.outlineWidth ?? 0.28).toFixed(3)}" stroke-linejoin="round">${content}</text>`,
+    )
+  }
+  parts.push(`<text ${common} fill="${escXml(opts.fill)}">${content}</text>`)
+  return parts.join('')
 }
 
 function panelTileDataUrl(
@@ -360,7 +570,7 @@ function svgScaleBarMarkup(
   const barX = atRight ? rect.x + rect.w - padMM - barMM : rect.x + padMM
   const barY = atBottom ? rect.y + rect.h - padMM - thicknessMM : rect.y + padMM
   const contrast = contrastHex(config.color)
-  const text = escXml(formatPhysicalLength(lengthUM))
+  const text = formatPhysicalLength(lengthUM)
   const anchor = atRight ? 'end' : 'start'
   const textX = atRight ? barX + barMM : barX
   const textY = atBottom ? barY - gapMM : barY + thicknessMM + gapMM + fontMM * 0.85
@@ -368,18 +578,26 @@ function svgScaleBarMarkup(
   const parts: string[] = ['<g class="scale-bar">']
   if (config.outline) {
     parts.push(
-      `<rect x="${(barX - 0.16).toFixed(3)}" y="${(barY - 0.16).toFixed(3)}" width="${(barMM + 0.32).toFixed(3)}" height="${(thicknessMM + 0.32).toFixed(3)}" fill="${contrast}"/>`,
+      `<rect x="${(barX - 0.16).toFixed(3)}" y="${(barY - 0.16).toFixed(3)}" width="${(barMM + 0.32).toFixed(3)}" height="${(thicknessMM + 0.32).toFixed(3)}" fill="${escXml(contrast)}"/>`,
     )
   }
   parts.push(
-    `<rect x="${barX.toFixed(3)}" y="${barY.toFixed(3)}" width="${barMM.toFixed(3)}" height="${thicknessMM.toFixed(3)}" fill="${config.color}"/>`,
+    `<rect x="${barX.toFixed(3)}" y="${barY.toFixed(3)}" width="${barMM.toFixed(3)}" height="${thicknessMM.toFixed(3)}" fill="${escXml(config.color)}"/>`,
   )
   if (config.showLabel) {
-    const strokeAttr = config.outline
-      ? ` stroke="${contrast}" stroke-width="0.28" paint-order="stroke"`
-      : ''
     parts.push(
-      `<text x="${textX.toFixed(3)}" y="${textY.toFixed(3)}" text-anchor="${anchor}" font-family="${escXml(config.font)}, Arial, sans-serif" font-size="${fontMM.toFixed(3)}" font-weight="${config.bold ? '700' : '400'}" fill="${config.color}"${strokeAttr}>${text}</text>`,
+      svgOutlinedText({
+        x: textX,
+        y: textY,
+        text,
+        fontFamily: `${config.font}, Arial, sans-serif`,
+        fontSize: fontMM,
+        fontWeight: config.bold ? '700' : '400',
+        fill: config.color,
+        anchor,
+        outlineColor: config.outline ? contrast : undefined,
+        outlineWidth: 0.28,
+      }),
     )
   }
   parts.push('</g>')
@@ -448,7 +666,7 @@ export function buildEditableSvg(input: FigureRenderInput, dpi: number): string 
       const bx = rect.x + rect.w - 1.2 - tw
       const by = rect.y + 1.2
       lines.push(
-        `      <rect x="${bx.toFixed(3)}" y="${by.toFixed(3)}" width="${tw.toFixed(3)}" height="${bh.toFixed(3)}" fill="rgba(15,17,22,0.72)"/>`,
+        `      <rect x="${bx.toFixed(3)}" y="${by.toFixed(3)}" width="${tw.toFixed(3)}" height="${bh.toFixed(3)}" fill="#0f1116" fill-opacity="0.72"/>`,
         `      <text x="${(bx + 1.1).toFixed(3)}" y="${(by + fmm + 0.15).toFixed(3)}" font-family="Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="${fmm.toFixed(3)}" font-weight="700" fill="#ffffff">${escXml(tag)}</text>`,
       )
     }
@@ -465,9 +683,9 @@ export function buildEditableSvg(input: FigureRenderInput, dpi: number): string 
       const labelX = cb.x - 0.85
       lines.push(
         `    <g class="colorbar" id="colorbar-${escXml(entry.label)}">`,
-        `      <rect x="${cb.x.toFixed(3)}" y="${cb.y.toFixed(3)}" width="${cb.w.toFixed(3)}" height="${cb.h.toFixed(3)}" fill="url(#lut-grad-${entry.idx})" stroke="rgba(255,255,255,0.88)" stroke-width="0.24"/>`,
-        `      <text x="${labelX.toFixed(3)}" y="${(cb.y + fmm * 0.85).toFixed(3)}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="700" fill="#ffffff" stroke="rgba(0,0,0,0.85)" stroke-width="0.28" paint-order="stroke">Max</text>`,
-        `      <text x="${labelX.toFixed(3)}" y="${cb.y + cb.h}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="700" fill="#ffffff" stroke="rgba(0,0,0,0.85)" stroke-width="0.28" paint-order="stroke">Min</text>`,
+        `      <rect x="${cb.x.toFixed(3)}" y="${cb.y.toFixed(3)}" width="${cb.w.toFixed(3)}" height="${cb.h.toFixed(3)}" fill="url(#lut-grad-${entry.idx})" stroke="#ffffff" stroke-opacity="0.88" stroke-width="0.24"/>`,
+        `      ${svgOutlinedText({ x: labelX, y: cb.y + fmm * 0.85, text: 'Max', fontFamily: 'Arial, Helvetica, sans-serif', fontSize: fmm, fontWeight: '700', fill: '#ffffff', anchor: 'end', outlineColor: '#000000', outlineWidth: 0.28 })}`,
+        `      ${svgOutlinedText({ x: labelX, y: cb.y + cb.h, text: 'Min', fontFamily: 'Arial, Helvetica, sans-serif', fontSize: fmm, fontWeight: '700', fill: '#ffffff', anchor: 'end', outlineColor: '#000000', outlineWidth: 0.28 })}`,
         `    </g>`,
       )
     }
@@ -533,7 +751,10 @@ export function buildEditableSvg(input: FigureRenderInput, dpi: number): string 
       const iw = Math.max(2, Math.round((box.w / MM_PER_INCH) * dpi))
       const ih = Math.max(2, Math.round((box.h / MM_PER_INCH) * dpi))
       const tile = createCanvas(iw, ih)
-      drawInsetContent(ctx2d(tile), fig, inset.roi, iw, ih, panel.adjustments)
+      const tctx = ctx2d(tile)
+      tctx.fillStyle = '#ffffff'
+      tctx.fillRect(0, 0, iw, ih)
+      drawInsetContent(tctx, fig, inset.roi, iw, ih, panel.adjustments)
       lines.push(
         `    <image x="${box.x.toFixed(3)}" y="${box.y.toFixed(3)}" width="${box.w.toFixed(3)}" height="${box.h.toFixed(3)}" href="${tile.toDataURL('image/png')}" preserveAspectRatio="none"/>`,
       )
@@ -577,14 +798,28 @@ export function buildEditableSvg(input: FigureRenderInput, dpi: number): string 
         const y = Math.min(ann.y1MM, ann.y2MM)
         const w = Math.abs(ann.x2MM - ann.x1MM)
         const h = Math.abs(ann.y2MM - ann.y1MM)
+        if (ann.outline) {
+          lines.push(
+            `    <rect x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" fill="none" stroke="${escXml(contrast)}" stroke-width="${(ann.strokeMM + 0.3).toFixed(3)}"/>`,
+          )
+        }
         lines.push(
-          `    <rect x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" fill="none" stroke="${ann.color}" stroke-width="${ann.strokeMM.toFixed(3)}"/>`,
+          `    <rect x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" fill="none" stroke="${escXml(ann.color)}" stroke-width="${ann.strokeMM.toFixed(3)}"/>`,
         )
       } else if (ann.kind === 'text') {
         const fmm = (ann.fontPt ?? 8) * PT_TO_MM
-        const strokeAttr = ann.outline ? ` stroke="${contrast}" stroke-width="0.32" paint-order="stroke"` : ''
         lines.push(
-          `    <text x="${ann.x1MM.toFixed(3)}" y="${(ann.y1MM + fmm * 0.85).toFixed(3)}" font-family="Arial, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="${ann.bold ? '700' : '500'}" fill="${ann.color}"${strokeAttr}>${escXml(ann.text ?? 'Label')}</text>`,
+          `    ${svgOutlinedText({
+            x: ann.x1MM,
+            y: ann.y1MM + fmm * 0.85,
+            text: ann.text ?? 'Label',
+            fontFamily: 'Arial, sans-serif',
+            fontSize: fmm,
+            fontWeight: ann.bold ? '700' : '500',
+            fill: ann.color,
+            outlineColor: ann.outline ? contrast : undefined,
+            outlineWidth: 0.32,
+          })}`,
         )
       }
     }
@@ -605,13 +840,14 @@ export function buildEditableSvg(input: FigureRenderInput, dpi: number): string 
       if (labelConfig.backdrop !== 'none') {
         const bx = fmm * 0.28
         const by = fmm * 0.16
-        const fill = labelConfig.backdrop === 'white' ? 'rgba(255,255,255,0.88)' : 'rgba(15,17,21,0.68)'
+        const fillHex = labelConfig.backdrop === 'white' ? '#ffffff' : '#0f1115'
+        const fillOp = labelConfig.backdrop === 'white' ? '0.88' : '0.68'
         lines.push(
-          `    <rect x="${(box.xMM - bx).toFixed(3)}" y="${(box.yMM - by).toFixed(3)}" width="${(tw + bx * 2).toFixed(3)}" height="${(th + by * 2).toFixed(3)}" rx="0.6" fill="${fill}"/>`,
+          `    <rect x="${(box.xMM - bx).toFixed(3)}" y="${(box.yMM - by).toFixed(3)}" width="${(tw + bx * 2).toFixed(3)}" height="${(th + by * 2).toFixed(3)}" rx="0.6" fill="${fillHex}" fill-opacity="${fillOp}"/>`,
         )
       }
       lines.push(
-        `    <text x="${box.xMM.toFixed(3)}" y="${(box.yMM + th).toFixed(3)}" font-family="${escXml(labelConfig.font)}, Arial, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="${labelConfig.bold ? '700' : '400'}" fill="${labelConfig.color}">${escXml(text)}</text>`,
+        `    <text x="${box.xMM.toFixed(3)}" y="${(box.yMM + th).toFixed(3)}" font-family="${escXml(labelConfig.font)}, Arial, sans-serif" font-size="${fmm.toFixed(3)}" font-weight="${labelConfig.bold ? '700' : '400'}" fill="${escXml(labelConfig.color)}">${escXml(text)}</text>`,
       )
     })
     lines.push(`  </g>`)
@@ -631,7 +867,110 @@ export function downloadFigureSvg(input: FigureRenderInput, dpi: number, prefix 
 
 /* ---------------- 单文件交互式审稿验证 HTML（BioInfograph × Nature Source Data） ---------------- */
 
-export function downloadReviewerHtml(params: {
+/**
+ * 为交互式审稿自证包生成像素严格 1:1 对齐的「未裁切原始图 vs 处理后图」对比对：
+ * - 若面板裁切了底部仪器黑条或旋转了 90°/180°/270°，按同一坐标系对齐两张图，
+ *   并在处理后图的裁切带标注 `Cropped strip (-Npx)`，确保拖动对比滑块时每个像素完全重合不错位。
+ */
+export function buildAlignedComparePair(
+  fig: FigureItem,
+  adj: PanelAdjustments,
+  maxWidth = 760,
+): { rawUrl: string; procUrl: string; width: number; height: number } {
+  const proc = getProcessedCanvas(fig, adj)
+  const crop = clamp(Math.round(adj.cropBottomPx), 0, Math.max(0, fig.height - 20))
+  const rot = adj.rotation
+
+  if (crop === 0 && rot === 0) {
+    return {
+      rawUrl: makeThumbnail(fig.canvas, maxWidth),
+      procUrl: makeThumbnail(proc, maxWidth),
+      width: fig.width,
+      height: fig.height,
+    }
+  }
+
+  const swap = rot === 90 || rot === 270
+  const outW = swap ? fig.height : fig.width
+  const outH = swap ? fig.width : fig.height
+
+  // 1) 将完整未裁切原图按面板旋转角摆放至同一输出坐标系
+  const rawAligned = createCanvas(outW, outH)
+  const rctx = ctx2d(rawAligned)
+  rctx.save()
+  if (rot === 90) {
+    rctx.translate(outW, 0)
+    rctx.rotate(Math.PI / 2)
+  } else if (rot === 180) {
+    rctx.translate(outW, outH)
+    rctx.rotate(Math.PI)
+  } else if (rot === 270) {
+    rctx.translate(0, outH)
+    rctx.rotate(-Math.PI / 2)
+  }
+  rctx.drawImage(fig.canvas, 0, 0)
+  rctx.restore()
+
+  // 2) 将处理后图精准叠放到未裁切原图的对应偏移位置，裁切区域用透明遮罩标注
+  const procAligned = createCanvas(outW, outH)
+  const pctx = ctx2d(procAligned)
+  pctx.fillStyle = '#0f1218'
+  pctx.fillRect(0, 0, outW, outH)
+
+  let dx = 0
+  let dy = 0
+  let stripRect = { x: 0, y: 0, w: 0, h: 0 }
+  if (rot === 0) {
+    dx = 0
+    dy = 0
+    stripRect = { x: 0, y: outH - crop, w: outW, h: crop }
+  } else if (rot === 90) {
+    dx = crop
+    dy = 0
+    stripRect = { x: 0, y: 0, w: crop, h: outH }
+  } else if (rot === 180) {
+    dx = 0
+    dy = crop
+    stripRect = { x: 0, y: 0, w: outW, h: crop }
+  } else {
+    dx = 0
+    dy = 0
+    stripRect = { x: outW - crop, y: 0, w: crop, h: outH }
+  }
+
+  pctx.drawImage(proc, dx, dy)
+  if (crop > 0 && stripRect.w > 0 && stripRect.h > 0) {
+    pctx.save()
+    pctx.fillStyle = 'rgba(20, 24, 33, 0.92)'
+    pctx.fillRect(stripRect.x, stripRect.y, stripRect.w, stripRect.h)
+    pctx.strokeStyle = 'rgba(96, 165, 250, 0.55)'
+    pctx.lineWidth = Math.max(2, Math.round(Math.min(outW, outH) * 0.0025))
+    pctx.strokeRect(stripRect.x + 1, stripRect.y + 1, Math.max(1, stripRect.w - 2), Math.max(1, stripRect.h - 2))
+    const fontPx = Math.max(14, Math.min(34, Math.round(Math.min(stripRect.w, stripRect.h) * 0.34)))
+    pctx.font = `600 ${fontPx}px Arial, sans-serif`
+    pctx.fillStyle = '#93c5fd'
+    pctx.textAlign = 'center'
+    pctx.textBaseline = 'middle'
+    const label = `Cropped strip (-${crop} px)`
+    if (stripRect.w >= stripRect.h) {
+      pctx.fillText(label, stripRect.x + stripRect.w / 2, stripRect.y + stripRect.h / 2)
+    } else {
+      pctx.translate(stripRect.x + stripRect.w / 2, stripRect.y + stripRect.h / 2)
+      pctx.rotate(-Math.PI / 2)
+      pctx.fillText(label, 0, 0)
+    }
+    pctx.restore()
+  }
+
+  return {
+    rawUrl: makeThumbnail(rawAligned, maxWidth),
+    procUrl: makeThumbnail(procAligned, maxWidth),
+    width: outW,
+    height: outH,
+  }
+}
+
+export function buildReviewerHtml(params: {
   sheetTitle: string
   input: FigureRenderInput
   dpi: number
@@ -639,8 +978,8 @@ export function downloadReviewerHtml(params: {
   methodsDisclosure: string
   quality: QualityReport
   checklist: IntegrityChecklist
-}): void {
-  const { sheetTitle, input, legendText, methodsDisclosure, quality, checklist } = params
+}): string {
+  const { sheetTitle, input, dpi, legendText, methodsDisclosure, quality, checklist } = params
   const duplications = quality.duplications
   const automatedOk = quality.errorCount === 0 && quality.warnCount === 0
   const authorDone = checklist.cvdChecked && checklist.rawArchived && checklist.ethicsVerified
@@ -653,33 +992,36 @@ export function downloadReviewerHtml(params: {
           ? 'VERIFIED · Automated Checks Passed & Author Confirmed'
           : 'PENDING · Automated Checks Passed (Awaiting Author Checklist Sign-Off)'
   const statusClass = duplications.length > 0 || !automatedOk ? 'err' : authorDone ? 'ok' : ''
-  const finalCanvas = renderFigureToCanvas(input, 220)
+  // 尊重用户所选 DPI（上限 300 DPI 以保持离线单文件可顺畅分享）
+  const previewDpi = clamp(Math.round(dpi || 300), 150, 300)
+  const finalCanvas = renderFigureToCanvas(input, previewDpi)
   const finalUrl = finalCanvas.toDataURL('image/png')
 
-  // 生成所有面板「未裁切原始图 vs 处理后图」数据
+  // 生成所有面板像素对齐的「未裁切原始图 vs 处理后图」数据
   const sourceCards = input.panels
     .map((p) => {
       const fig = p.figureId ? input.figureMap.get(p.figureId) : undefined
       if (!fig) return null
-      const rawUrl = makeThumbnail(fig.canvas, 760)
-      const procUrl = makeThumbnail(getProcessedCanvas(fig, p.adjustments), 760)
+      const aligned = buildAlignedComparePair(fig, p.adjustments, 760)
       return {
         label: formatLabel(p.label, input.labelConfig.style),
         name: fig.name,
         dims: `${fig.width}×${fig.height} px`,
         sha256: fig.sha256 ?? 'procedural-sample',
         calib: fig.calibrationSource ?? (fig.umPerPx ? `${(fig.umPerPx * 1000).toFixed(1)} nm/px` : 'uncalibrated'),
-        window: `Min ${p.adjustments.minVal} / Max ${p.adjustments.maxVal} / γ=${p.adjustments.gamma.toFixed(2)}`,
+        window: `Min ${p.adjustments.minVal} / Max ${p.adjustments.maxVal} / γ=${p.adjustments.gamma.toFixed(2)}${p.adjustments.invert ? ' · Invert' : ''}`,
         lut: SCIENTIFIC_LUTS[p.adjustments.lut].short,
         cropBottom: p.adjustments.cropBottomPx,
+        rotation: p.adjustments.rotation,
         locked: p.adjustments.lutLocked,
-        rawUrl,
-        procUrl,
+        rawUrl: aligned.rawUrl,
+        procUrl: aligned.procUrl,
+        aspect: `${aligned.width} / ${aligned.height}`,
       }
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)
 
-  const html = `<!doctype html>
+  return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8"/>
@@ -697,7 +1039,7 @@ export function downloadReviewerHtml(params: {
   .figure-wrap{background:#fff;padding:10px;border-radius:4px;overflow:auto;text-align:center}
   .figure-wrap img{max-width:100%;height:auto;display:block;margin:0 auto}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
-  .cmp{position:relative;aspect-ratio:4/3;background:#0d0e11;overflow:hidden;border-radius:4px;border:1px solid #343843;user-select:none}
+  .cmp{position:relative;background:#0d0e11;overflow:hidden;border-radius:4px;border:1px solid #343843;user-select:none}
   .cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
   .cmp .top{clip-path:inset(0 50% 0 0)}
   .cmp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;z-index:5}
@@ -706,7 +1048,8 @@ export function downloadReviewerHtml(params: {
   .tag-l{left:6px;background:rgba(15,17,22,.82);color:#fff}
   .tag-r{right:6px;background:#2563eb;color:#fff}
   .kv{margin-top:8px;font-size:11.5px;color:#a2a7b4}
-  .kv div{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px solid #282b33}
+  .kv div{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid #282b33}
+  .sha{font-family:monospace;font-size:10px;word-break:break-all;text-align:right;max-width:70%}
   .ok{color:#4ade80}.err{color:#f87171}
   pre{white-space:pre-wrap;background:#16171a;border:1px solid #2e313a;padding:12px;border-radius:4px;font-size:12px;color:#d8dce4;margin:8px 0 0}
 </style>
@@ -715,7 +1058,7 @@ export function downloadReviewerHtml(params: {
 <header>
   <div>
     <h1>${escXml(sheetTitle)} · Reviewer Source-Data &amp; Integrity Package</h1>
-    <div class="meta">Generated locally offline by FigScale v3 · ${round1(input.canvasW)} × ${round1(input.canvasH)} mm · ${new Date().toISOString()}</div>
+    <div class="meta">Generated locally offline by FigScale v3 · ${round1(input.canvasW)} × ${round1(input.canvasH)} mm @ ${previewDpi} DPI · ${new Date().toISOString()}</div>
   </div>
   <div class="meta ${statusClass}">
     ${escXml(statusBanner)}
@@ -737,7 +1080,7 @@ export function downloadReviewerHtml(params: {
       ${sourceCards
         .map(
           (c, i) => `<div>
-        <div class="cmp" id="cmp-${i}">
+        <div class="cmp" id="cmp-${i}" style="aspect-ratio:${c.aspect}">
           <img src="${c.procUrl}" alt="Processed ${escXml(c.label)}"/>
           <img class="top" src="${c.rawUrl}" alt="Raw ${escXml(c.label)}"/>
           <div class="line"></div>
@@ -749,9 +1092,9 @@ export function downloadReviewerHtml(params: {
           <div><span>Panel ${escXml(c.label)}</span><strong>${escXml(c.name)}</strong></div>
           <div><span>Dimensions</span><span>${escXml(c.dims)}</span></div>
           <div><span>Linear Window</span><span>${escXml(c.window)}${c.locked ? ' · Locked' : ''}</span></div>
-          <div><span>LUT / Strip Crop</span><span>${escXml(c.lut)} / −${c.cropBottom}px</span></div>
+          <div><span>LUT / Strip Crop / Rot</span><span>${escXml(c.lut)} / −${c.cropBottom}px / ${c.rotation}°</span></div>
           <div><span>Calibration</span><span>${escXml(c.calib)}</span></div>
-          <div><span>Source SHA-256</span><span style="font-family:monospace;font-size:10px">${escXml(c.sha256.slice(0, 18))}…</span></div>
+          <div><span>Source SHA-256</span><span class="sha" title="${escXml(c.sha256)}">${escXml(c.sha256)}</span></div>
         </div>
       </div>`,
         )
@@ -761,10 +1104,21 @@ export function downloadReviewerHtml(params: {
 </main>
 </body>
 </html>`
+}
 
+export function downloadReviewerHtml(params: {
+  sheetTitle: string
+  input: FigureRenderInput
+  dpi: number
+  legendText: string
+  methodsDisclosure: string
+  quality: QualityReport
+  checklist: IntegrityChecklist
+}): void {
+  const html = buildReviewerHtml(params)
   triggerDownload(
     new Blob([html], { type: 'text/html;charset=utf-8' }),
-    `figscale-reviewer-package-${round1(input.canvasW)}x${round1(input.canvasH)}mm.html`,
+    `figscale-reviewer-package-${round1(params.input.canvasW)}x${round1(params.input.canvasH)}mm.html`,
   )
 }
 
@@ -1294,7 +1648,7 @@ export function downloadProvenanceJson(params: ProvenanceManifestParams): void {
   )
 }
 
-/* ---------------- 多图工程 .figscale.json 存取（兼容 v2 与 v3） ---------------- */
+/* ---------------- 多图工程 .figscale.json 存取（v3 schema） ---------------- */
 
 interface SerializedFigure {
   id: string

@@ -70,7 +70,7 @@ export function runQualityAudit(params: {
   const items: QualityItem[] = []
 
   // 1) 本地防误贴重复与视野重叠查重（Proofig / Imagetwin 范式）
-  const duplications = scanPanelDuplications(panels, figureMap)
+  const duplications = scanPanelDuplications(panels, figureMap, computed.rects)
   if (duplications.length > 0) {
     for (const dup of duplications) {
       const pct = Math.round(dup.similarity * 100)
@@ -266,10 +266,13 @@ export function runQualityAudit(params: {
     })
   }
 
-  // 7) 物理标尺 & 字号（自动豁免标记为非显微/免标尺的面板，如 Western Blot）
+  // 7) 物理标尺 & 字号（自动豁免标记为非显微/免标尺的面板，如 Western Blot；尊重用户显式取消豁免）
+  const isPanelExempt = (p: PanelSlot, f: FigureItem) =>
+    p.scaleBarExempt !== undefined ? p.scaleBarExempt : Boolean(f.nonMicroscopy)
+
   const uncalibrated = panels.filter((p) => {
     const f = p.figureId ? figureMap.get(p.figureId) : undefined
-    return f && !f.umPerPx && !f.nonMicroscopy && !p.scaleBarExempt
+    return f && !f.umPerPx && !isPanelExempt(p, f)
   })
   if (uncalibrated.length > 0) {
     items.push({
@@ -282,7 +285,7 @@ export function runQualityAudit(params: {
   } else if (panels.some((p) => p.figureId)) {
     const exemptCount = panels.filter((p) => {
       const f = p.figureId ? figureMap.get(p.figureId) : undefined
-      return f && !f.umPerPx && (f.nonMicroscopy || p.scaleBarExempt)
+      return f && !f.umPerPx && isPanelExempt(p, f)
     }).length
     items.push({
       id: 'scalebar-ok',
@@ -365,6 +368,7 @@ export function generateFigureLegend(params: {
 
   for (const { panel, idx, fig } of filled) {
     const tag = formatLabel(panel.label, labelConfig.style)
+    const enTag = tag.startsWith('(') && tag.endsWith(')') ? tag : `(${tag})`
     const chLabel = panel.headerTag ? ` [${panel.headerTag}]` : ''
     const lutInfo =
       panel.adjustments.lut !== 'none'
@@ -375,7 +379,7 @@ export function generateFigureLegend(params: {
     const displayName = lang === 'en' ? (fig.enName ?? fig.name) : fig.name
     descParts.push(
       lang === 'en'
-        ? `(${tag}) ${displayName}${chLabel}${lutInfo}`
+        ? `${enTag} ${displayName}${chLabel}${lutInfo}`
         : `${tag}，${displayName}${chLabel}${lutInfo}`,
     )
 
@@ -395,7 +399,7 @@ export function generateFigureLegend(params: {
       const mini = insetMiniScaleBar(ins, fig, panel.adjustments)
       descParts.push(
         lang === 'en'
-          ? `magnified inset of (${tag}) (${mag.toFixed(1)}×${mini ? `, scale bar: ${formatPhysicalLength(mini.lengthUM)}` : ''})`
+          ? `magnified inset of ${enTag} (${mag.toFixed(1)}×${mini ? `, scale bar: ${formatPhysicalLength(mini.lengthUM)}` : ''})`
           : `${tag} 局部放大视图（${mag.toFixed(1)}×${mini ? `，标尺 ${formatPhysicalLength(mini.lengthUM)}` : ''}）`,
       )
     }
@@ -434,8 +438,12 @@ export function generateMethodsDisclosure(params: {
   const hasDemoSamples = filled.some((p) => figureMap.get(p.figureId!)?.origin === 'sample')
   const dups = params.quality?.duplications ?? scanPanelDuplications(panels, figureMap)
   const minDpi = params.quality?.minPanelDpi ?? null
-  const hasSaturationWarn = Boolean(params.quality?.items.some((i) => i.id.startsWith('sat-')))
-  const hasCvdConflict = Boolean(params.quality?.items.some((i) => i.id.startsWith('cvd-')))
+  const hasSaturationWarn = Boolean(
+    params.quality?.items.some((i) => i.id.startsWith('sat-') && i.severity !== 'ok'),
+  )
+  const hasCvdConflict = Boolean(
+    params.quality?.items.some((i) => i.id.startsWith('cvd-') && i.severity !== 'ok'),
+  )
 
   if (lang === 'en') {
     const dpiDesc =

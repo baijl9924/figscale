@@ -232,7 +232,10 @@ try {
         clip() {},
         moveTo() {},
         lineTo() {},
+        arcTo() {},
+        fill() {},
         stroke() {},
+        setLineDash() {},
         fillText() {},
         strokeText() {},
         drawImage() {},
@@ -242,6 +245,8 @@ try {
         set fillStyle(_) {},
         set strokeStyle(_) {},
         set lineWidth(_) {},
+        set lineJoin(_) {},
+        set lineCap(_) {},
         set font(_) {},
         set textAlign(_) {},
         set textBaseline(_) {},
@@ -492,6 +497,154 @@ try {
   assert.ok(heroInsetDpi >= 300, `Hero inset DPI must be >=300 dpi, got ${Math.round(heroInsetDpi)} dpi`)
   console.log(
     `PASS [P1 Metrology & Polish]: STEM nm bar (${scaleMod.formatPhysicalLength(stemBarUM)}), WB exempt, clean EN Legend, hero inset ${heroMag.toFixed(2)}x @ ${Math.round(heroInsetDpi)} dpi`,
+  )
+
+  /* =====================================================================
+   * 5. P0/P1 Bugfix Regressions:
+   *    - HiLo grayscale white clipping vs paper margin
+   *    - Methods disclosure cvd-ok false positive
+   *    - English Legend ((A)) double-wrapping
+   *    - Forensics inverted duplicate detection
+   *    - Illustrator-safe SVG (no rgba / paint-order, rect outline)
+   *    - Reviewer HTML aligned compare pair + full SHA-256 + DPI
+   *    - Explicit scaleBarExempt=false overrides figure.nonMicroscopy
+   * ===================================================================== */
+  const visionMod = await server.ssrLoadModule('/src/lib/vision.ts')
+  const forensicsMod = await server.ssrLoadModule('/src/lib/forensics.ts')
+
+  // 5a) HiLo grayscale white clipping inside panel turns RED while white margin stays off-white
+  const hiloData = new Uint8ClampedArray(10 * 10 * 4)
+  hiloData.fill(255) // entire 10x10 starts pure white (paper + saturated grayscale inside panel)
+  // Put a dead-black pixel at (3,3) inside panel rect [2..6, 2..6]
+  const blackIdx = (3 * 10 + 3) * 4
+  hiloData[blackIdx] = 0
+  hiloData[blackIdx + 1] = 0
+  hiloData[blackIdx + 2] = 0
+  const hiloImg = { data: hiloData, width: 10, height: 10 }
+  visionMod.applyVisionMatrixToImageData(hiloImg, 'hilo', [{ x: 2, y: 2, w: 4, h: 4 }])
+  // Margin pixel (0,0) must remain neutral paper (246, 247, 249)
+  assert.deepEqual([hiloData[0], hiloData[1], hiloData[2]], [246, 247, 249], 'HiLo paper margin must stay off-white')
+  // Saturated grayscale white pixel (4,4) inside panel MUST turn pure RED (239, 35, 60)
+  const satIdx = (4 * 10 + 4) * 4
+  assert.deepEqual([hiloData[satIdx], hiloData[satIdx + 1], hiloData[satIdx + 2]], [239, 35, 60], 'HiLo grayscale 255 pixel inside panel must turn RED')
+  // Under-clipped pixel (3,3) inside panel MUST turn pure BLUE (29, 78, 216)
+  assert.deepEqual([hiloData[blackIdx], hiloData[blackIdx + 1], hiloData[blackIdx + 2]], [29, 78, 216], 'HiLo 0 pixel inside panel must turn BLUE')
+
+  // 5b) Methods disclosure must NOT flag CVD conflict when quality contains id='cvd-ok'
+  const cvdOkQuality = {
+    items: [{ id: 'cvd-ok', severity: 'ok', category: '色觉无障碍', title: '无冲突', detail: '' }],
+    duplications: [],
+    errorCount: 0,
+    warnCount: 0,
+    passCount: 1,
+    minPanelDpi: 360,
+  }
+  const methodsCvdOkEn = qualityMod.generateMethodsDisclosure({
+    lang: 'en',
+    layout,
+    panels,
+    figureMap,
+    quality: cvdOkQuality,
+    checklist: unchecked,
+  })
+  const methodsCvdOkZh = qualityMod.generateMethodsDisclosure({
+    lang: 'zh',
+    layout,
+    panels,
+    figureMap,
+    quality: cvdOkQuality,
+    checklist: unchecked,
+  })
+  assert.ok(!methodsCvdOkEn.includes('red-green conflict currently flagged'), 'EN Methods must not false-flag cvd-ok')
+  assert.ok(!methodsCvdOkZh.includes('且当前存在红绿通道冲突'), 'ZH Methods must not false-flag cvd-ok')
+
+  // 5c) English Legend must not double-wrap parenthesized label styles ((A)) / ((a))
+  const parenLegendEn = qualityMod.generateFigureLegend({
+    lang: 'en',
+    sheetTitle: 'Fig 1',
+    panels: [heroPanel],
+    figureMap: wbFigMap,
+    computed: heroComputed,
+    labelConfig: { ...typesMod.defaultLabelConfig(), style: 'upper-paren' },
+    scaleBarConfig: typesMod.defaultScaleBarConfig(),
+    insets: [heroInset],
+  })
+  assert.ok(!parenLegendEn.includes('(('), `EN Legend must not produce double parens: ${parenLegendEn}`)
+  assert.ok(parenLegendEn.includes('(A) SEM nanospheres') && parenLegendEn.includes('magnified inset of (A)'))
+
+  // 5d) Forensics ZNCC must catch inverted duplicates (zncc = -1 -> |zncc| = 1)
+  const patA = new Float32Array([10, 40, 200, 180, 30, 90, 240, 15])
+  const patInv = Float32Array.from(patA, (v) => 255 - v)
+  assert.ok(Math.abs(forensicsMod.zncc(patA, patInv) + 1) < 1e-5, 'ZNCC of inverted pattern must be -1')
+
+  // 5e) Illustrator-safe SVG: no rgba() fill/stroke, no paint-order="stroke", rect outline rendered
+  const svgAi = exportMod.buildEditableSvg(
+    {
+      ...makeInput({ lut: 'viridis', showColorbar: true, headerTag: 'Control' }),
+      annotations: [
+        {
+          id: 'ann-rect',
+          kind: 'rect',
+          x1MM: 10,
+          y1MM: 10,
+          x2MM: 30,
+          y2MM: 25,
+          color: '#f59e0b',
+          strokeMM: 0.4,
+          outline: true,
+        },
+      ],
+    },
+    300,
+  )
+  assert.ok(!svgAi.includes('rgba('), 'Illustrator-safe SVG must use hex + fill-opacity/stroke-opacity, not rgba()')
+  assert.ok(!svgAi.includes('paint-order="stroke"'), 'Illustrator-safe SVG must not rely on paint-order="stroke"')
+  const annStart = svgAi.indexOf('id="layer-annotations"')
+  const annEnd = svgAi.indexOf('</g>', annStart)
+  const annSection = svgAi.slice(annStart, annEnd)
+  assert.equal((annSection.match(/<rect\b/g) ?? []).length, 2, 'Outlined rect annotation in SVG must render halo + stroke')
+
+  // 5f) Reviewer HTML full SHA-256, DPI honored, and aligned compare dimensions for cropped+rotated panel
+  const alignedPair = exportMod.buildAlignedComparePair(
+    { ...figExport, width: 2400, height: 1800, canvas: makeMockCanvas(2400, 1800) },
+    { ...typesMod.defaultAdjustments(), cropBottomPx: 151, rotation: 90 },
+    760,
+  )
+  assert.deepEqual(
+    { w: alignedPair.width, h: alignedPair.height },
+    { w: 1800, h: 2400 },
+    'Aligned compare pair for 90°-rotated cropped SEM must preserve exact full rotated dimensions',
+  )
+  const reviewerHtml = exportMod.buildReviewerHtml({
+    sheetTitle: 'Fig 1',
+    input: makeInput({ lut: 'viridis', showColorbar: false, headerTag: 'Control' }),
+    dpi: 300,
+    legendText: 'Fig 1.',
+    methodsDisclosure: 'Custom Methods Disclosure',
+    quality: cvdOkQuality,
+    checklist: allChecked,
+  })
+  assert.ok(reviewerHtml.includes('a'.repeat(64)), 'Reviewer HTML must include full 64-char SHA-256 hash')
+  assert.ok(reviewerHtml.includes('@ 300 DPI'), 'Reviewer HTML must honor requested DPI')
+  assert.ok(reviewerHtml.includes('Custom Methods Disclosure'), 'Reviewer HTML must preserve custom Methods disclosure')
+
+  // 5g) Explicit scaleBarExempt: false overrides figure.nonMicroscopy
+  const wbAuditOverride = qualityMod.runQualityAudit({
+    layout: wbLayout,
+    computed: wbComputed,
+    panels: [{ ...wbPanels[0], scaleBarExempt: false }, wbPanels[1]],
+    figureMap: wbFigMap,
+    labelConfig: typesMod.defaultLabelConfig(),
+    scaleBarConfig: typesMod.defaultScaleBarConfig(),
+    insets: [],
+  })
+  assert.ok(
+    wbAuditOverride.items.some((i) => i.id === 'scalebar' && i.severity === 'warn'),
+    'Explicit scaleBarExempt=false must re-enable uncalibrated scalebar warning',
+  )
+
+  console.log(
+    'PASS [P0/P1 Bugfixes]: HiLo grayscale clipping, cvd-ok Methods fix, EN Legend parens, inverted ZNCC, Illustrator SVG, Reviewer HTML alignment/SHA-256, WB exempt toggle',
   )
 } finally {
   await server.close()

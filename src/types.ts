@@ -303,12 +303,16 @@ export interface FigureSheet {
   insets: InsetBox[]
   annotations: FigureAnnotation[]
   legendText: string
+  /** 可选自定义 Methods 披露文稿（持久化于图版，导出时优先使用） */
+  methodsText?: string
   checklist: IntegrityChecklist
 }
 
 export interface EditorSnapshot {
   sheets: FigureSheet[]
   activeSheetId: string
+  /** 与图版同步快照的素材库浅拷贝（保留离屏 canvas 引用，避免清空/删图后撤销丢图） */
+  figures?: FigureItem[]
 }
 
 export type ExportFormat = 'tiff' | 'png' | 'pdf' | 'svg' | 'html'

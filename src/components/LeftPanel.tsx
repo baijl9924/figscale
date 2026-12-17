@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { Plus, ShieldAlert, Trash2, Upload, Wand2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Plus, ShieldAlert, Trash2, Upload, Wand2, X } from 'lucide-react'
 import {
   ASPECT_PRESETS,
   CUSTOM_JOURNAL_ID,
@@ -7,13 +7,14 @@ import {
   findJournal,
   type SpanningLayoutTemplate,
 } from '../lib/journals'
-import { formatPhysicalLength } from '../lib/scalebar'
 import { DEMO_SCENES, type DemoSceneId } from '../lib/samples'
 import type { FigureItem, LayoutState } from '../types'
 import { Field, NumberInput, SectionBlock, Segmented } from './ui'
 
 interface LeftPanelProps {
   width: number
+  isDrawer?: boolean
+  onCloseDrawer?: () => void
   figures: FigureItem[]
   armedFigureId: string | null
   layout: LayoutState
@@ -148,8 +149,16 @@ function TemplateThumb({ template }: { template: SpanningLayoutTemplate }) {
   )
 }
 
+function formatPixelScale(umPerPx: number): string {
+  if (umPerPx >= 1) return `${Math.round(umPerPx * 10) / 10} µm/px`
+  const nm = umPerPx * 1000
+  return nm >= 1 ? `${nm.toFixed(1)} nm/px` : `${nm.toFixed(2)} nm/px`
+}
+
 export function LeftPanel({
   width,
+  isDrawer = false,
+  onCloseDrawer,
   figures,
   armedFigureId,
   layout,
@@ -169,17 +178,27 @@ export function LeftPanel({
 }: LeftPanelProps) {
   const [tab, setTab] = useState<'assets' | 'layout'>('assets')
   const [dragOver, setDragOver] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const journal = findJournal(layout.journalId)
+  const maxSafeMargin = Math.max(0, Math.min(20, Math.floor((layout.widthMM - 12) / 2)))
+
+  useEffect(() => {
+    if (!confirmClear) return
+    const timer = window.setTimeout(() => setConfirmClear(false), 3500)
+    return () => window.clearTimeout(timer)
+  }, [confirmClear])
 
   return (
     <aside
-      className="studio-surface flex shrink-0 flex-col border-r"
+      className={`studio-surface flex shrink-0 flex-col border-r ${
+        isDrawer ? 'fixed bottom-0 left-0 top-[48px] z-40 max-w-[85vw] shadow-popover' : ''
+      }`}
       style={{ width }}
     >
       {/* 精致分段胶囊切换 */}
-      <div className="border-b border-[#eceef2] p-2.5 dark:border-white/[0.06]">
-        <div className="fs-seg w-full">
+      <div className="flex items-center gap-1.5 border-b border-[#eceef2] p-2.5 dark:border-white/[0.06]">
+        <div className="fs-seg flex-1">
           <button
             type="button"
             data-active={tab === 'assets'}
@@ -197,6 +216,16 @@ export function LeftPanel({
             版式网格
           </button>
         </div>
+        {isDrawer && onCloseDrawer ? (
+          <button
+            type="button"
+            onClick={onCloseDrawer}
+            aria-label="关闭左侧栏"
+            className="fs-btn-ghost h-[28px] w-[28px] shrink-0 p-0"
+          >
+            <X size={14} />
+          </button>
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -255,11 +284,22 @@ export function LeftPanel({
               action={
                 <button
                   type="button"
-                  onClick={onClearAll}
-                  className="text-[10.5px] font-medium text-[#7c8290] transition-colors hover:text-[#dc2626] dark:hover:text-[#f87171]"
-                  title="清空画布与图库"
+                  onClick={() => {
+                    if (confirmClear) {
+                      setConfirmClear(false)
+                      onClearAll()
+                    } else {
+                      setConfirmClear(true)
+                    }
+                  }}
+                  className={
+                    confirmClear
+                      ? 'rounded-[4px] bg-[#dc2626] px-1.5 py-0.5 text-[10.5px] font-semibold text-white'
+                      : 'text-[10.5px] font-medium text-[#7c8290] transition-colors hover:text-[#dc2626] dark:hover:text-[#f87171]'
+                  }
+                  title={confirmClear ? '再次点击确认清空全部图版与素材（支持 Ctrl+Z 撤销）' : '清空画布与图库'}
                 >
-                  清空
+                  {confirmClear ? '确认清空?' : '清空'}
                 </button>
               }
             >
@@ -339,8 +379,11 @@ export function LeftPanel({
                             draggable={false}
                           />
                           {fig.umPerPx ? (
-                            <span className="absolute bottom-1 right-1 rounded-[4px] bg-[#0c0e13]/85 px-1.5 py-[1px] font-mono text-[10px] font-semibold tabular-nums text-[#4ade80] ring-1 ring-inset ring-white/[0.08]">
-                              {formatPhysicalLength(fig.umPerPx * 100)}
+                            <span
+                              className="absolute bottom-1 right-1 rounded-[4px] bg-[#0c0e13]/85 px-1.5 py-[1px] font-mono text-[9.5px] font-semibold tabular-nums text-[#4ade80] ring-1 ring-inset ring-white/[0.08]"
+                              title={`像素物理比例：${formatPixelScale(fig.umPerPx)}`}
+                            >
+                              {formatPixelScale(fig.umPerPx)}
                             </span>
                           ) : null}
                         </div>
@@ -456,9 +499,9 @@ export function LeftPanel({
               </Field>
               <Field label="页边距">
                 <NumberInput
-                  value={layout.grid.marginMM}
+                  value={Math.min(layout.grid.marginMM, maxSafeMargin)}
                   min={0}
-                  max={20}
+                  max={maxSafeMargin}
                   step={0.5}
                   suffix="mm"
                   onChange={(v) => onGridChange({ marginMM: v })}

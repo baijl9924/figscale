@@ -12,14 +12,15 @@ export function encodeBaselineTiffRgb(
   width: number,
   height: number,
   dpi: number,
-  software = 'FigScale v2',
+  software = 'FigScale v3',
 ): ArrayBuffer {
   const safeDpi = Math.max(1, Math.round(dpi))
   const pixelBytes = width * height * 3
   const swText = `${software}\0`
   const swBytes = new TextEncoder().encode(swText)
-  // 保持 4 字节对齐，确保像素数据区对齐良好
-  const swPaddedLen = (swBytes.length + 3) & ~3
+  // 保持 4 字节对齐，确保像素数据区对齐良好；若 ASCII <= 4 字节则补齐至外置偏移避免短值内联特例
+  const paddedSwBytes = swBytes.length > 4 ? swBytes : new TextEncoder().encode(`${software.padEnd(4, ' ')}\0`)
+  const swPaddedLen = (paddedSwBytes.length + 3) & ~3
 
   const entryCount = 13
   const headerSize = 8
@@ -71,7 +72,7 @@ export function encodeBaselineTiffRgb(
   writeEntry(282, 5, 1, xResOffset) // XResolution (RATIONAL)
   writeEntry(283, 5, 1, yResOffset) // YResolution (RATIONAL)
   writeEntry(296, 3, 1, 2) // ResolutionUnit = 2 (Inch / DPI)
-  writeEntry(305, 2, swBytes.length, swOffset) // Software (ASCII)
+  writeEntry(305, 2, paddedSwBytes.length, swOffset) // Software (ASCII)
 
   // Next IFD Offset = 0 (单页 TIFF)
   view.setUint32(pos, 0, true)
@@ -87,7 +88,7 @@ export function encodeBaselineTiffRgb(
   view.setUint32(yResOffset, safeDpi, true)
   view.setUint32(yResOffset + 4, 1, true)
 
-  bytes.set(swBytes, swOffset)
+  bytes.set(paddedSwBytes, swOffset)
 
   // 4. Pixel data (RGBA -> RGB)
   let dst = pixelOffset

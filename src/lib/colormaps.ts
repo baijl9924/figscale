@@ -214,13 +214,15 @@ export function drawColorbar(
   ctx.textAlign = 'right'
   ctx.strokeStyle = 'rgba(0,0,0,0.85)'
   ctx.lineWidth = Math.max(1, fontPx * 0.22)
+  // 标签与色条间距随物理宽度等比缩放，确保 300/600 DPI 导出与 SVG/PDF 间距 1:1 一致
+  const labelGap = Math.max(2, w * 0.35)
   ctx.textBaseline = 'top'
-  ctx.strokeText('Max', x - 3, y)
+  ctx.strokeText('Max', x - labelGap, y)
   ctx.fillStyle = '#ffffff'
-  ctx.fillText('Max', x - 3, y)
+  ctx.fillText('Max', x - labelGap, y)
 
   ctx.textBaseline = 'bottom'
-  ctx.strokeText('Min', x - 3, y + h)
-  ctx.fillText('Min', x - 3, y + h)
+  ctx.strokeText('Min', x - labelGap, y + h)
+  ctx.fillText('Min', x - labelGap, y + h)
   ctx.restore()
 }

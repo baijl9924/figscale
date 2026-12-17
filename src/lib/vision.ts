@@ -52,30 +52,61 @@ function linToSrgbByte(lin: number): number {
   return Math.round(c * 255)
 }
 
+export interface PixelRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 /**
  * 原位应用视觉核验滤镜：
- * - `hilo`: 经典 ImageJ / QUAREP-LiMi 诊断 LUT：像素 <= 1 标纯蓝（欠曝截断），>= 254 标纯红（过曝饱和），中间调灰度显示；
+ * - `hilo`: 经典 ImageJ / QUAREP-LiMi 诊断 LUT：图像面板内像素 <= 2 标纯蓝（欠曝截断），>= 253（含灰度纯白 255）标纯红（过曝饱和），中间调灰度显示；
+ *   当传入 `imageRects` 时，面板外纸张留白保持干净极浅灰，避免干扰图像饱和度诊断。
  * - 其余模式：精确线性 RGB 空间 Machado (2009) 矩阵 / BT.709 灰度。
  */
 export function applyVisionMatrixToImageData(
   imageData: ImageData,
   mode: Exclude<VisionMode, 'normal'>,
+  imageRects?: PixelRect[],
 ): void {
   const d = imageData.data
 
   if (mode === 'hilo') {
-    for (let i = 0; i < d.length; i += 4) {
+    const w = imageData.width
+    const h = imageData.height
+    let mask: Uint8Array | null = null
+    if (imageRects) {
+      mask = new Uint8Array(w * h)
+      for (const rect of imageRects) {
+        const x0 = Math.max(0, Math.floor(rect.x))
+        const y0 = Math.max(0, Math.floor(rect.y))
+        const x1 = Math.min(w, Math.ceil(rect.x + rect.w))
+        const y1 = Math.min(h, Math.ceil(rect.y + rect.h))
+        for (let y = y0; y < y1; y++) {
+          const row = y * w
+          for (let x = x0; x < x1; x++) {
+            mask[row + x] = 1
+          }
+        }
+      }
+    }
+
+    const total = w * h
+    for (let p = 0; p < total; p++) {
+      const i = p * 4
+      if (mask && mask[p] === 0) {
+        // 面板外白色画板留白/边距保持中性极浅灰，不误报过曝
+        d[i] = 246
+        d[i + 1] = 247
+        d[i + 2] = 249
+        continue
+      }
       const r = d[i]
       const g = d[i + 1]
       const b = d[i + 2]
       const maxC = Math.max(r, g, b)
-      const minC = Math.min(r, g, b)
-      if (maxC >= 254 && minC >= 254) {
-        // 留白底色（纯白纸底）保持极浅灰，仅对非纸张饱和高光或边缘单通道过曝标红
-        d[i] = 246
-        d[i + 1] = 247
-        d[i + 2] = 249
-      } else if (maxC >= 253) {
+      if (maxC >= 253) {
         d[i] = 239
         d[i + 1] = 35
         d[i + 2] = 60
@@ -106,6 +137,27 @@ export function applyVisionMatrixToImageData(
     d[i + 1] = linToSrgbByte(m3 * lr + m4 * lg + m5 * lb)
     d[i + 2] = linToSrgbByte(m6 * lr + m7 * lg + m8 * lb)
   }
+}
+
+/** 判断图像是否为实质单色/灰度图（用于拦截对 SEM/TEM/Blot 误点「一键拆荧光单通道」） */
+export function isMonochromeCanvas(canvas: HTMLCanvasElement): boolean {
+  const sampleW = Math.min(96, canvas.width)
+  const sampleH = Math.max(1, Math.round((canvas.height / Math.max(1, canvas.width)) * sampleW))
+  const tmp = document.createElement('canvas')
+  tmp.width = sampleW
+  tmp.height = sampleH
+  const ctx = tmp.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return false
+  ctx.drawImage(canvas, 0, 0, sampleW, sampleH)
+  const data = ctx.getImageData(0, 0, sampleW, sampleH).data
+  const total = sampleW * sampleH
+  let chromatic = 0
+  for (let i = 0; i < data.length; i += 4) {
+    const maxC = Math.max(data[i], data[i + 1], data[i + 2])
+    const minC = Math.min(data[i], data[i + 1], data[i + 2])
+    if (maxC - minC > 14) chromatic++
+  }
+  return chromatic / Math.max(1, total) < 0.008
 }
 
 export interface ColorConflictResult {

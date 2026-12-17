@@ -21,7 +21,7 @@ import { MAX_VIEWPORT_ZOOM, MIN_VIEWPORT_ZOOM } from '../types'
 import { clampViewport, drawViewport, fitScale, viewportRect } from '../lib/canvas'
 import { computeColorbarBoxMM, drawColorbar, SCIENTIFIC_LUTS } from '../lib/colormaps'
 import { PT_TO_PX } from '../lib/labels'
-import { drawPanelHeaderTag, renderFigureToCanvas } from '../lib/export'
+import { drawPanelHeaderTag, renderFigureWithVision } from '../lib/export'
 import type { DuplicationMatch } from '../lib/forensics'
 import { clamp, mmToPx, MM_TO_PX, round1 } from '../lib/geometry'
 import { getProcessedCanvas } from '../lib/imageProcessing'
@@ -35,7 +35,7 @@ import {
   type InsetMapContext,
 } from '../lib/inset'
 import { formatLabel } from '../lib/labels'
-import { applyVisionMatrixToImageData, VISION_MODE_OPTIONS } from '../lib/vision'
+import { VISION_MODE_OPTIONS } from '../lib/vision'
 import { AnnotationLayer } from './AnnotationLayer'
 import { CanvasRulers, RULER_SIZE } from './CanvasRulers'
 import { InsetLayer } from './InsetLayer'
@@ -532,13 +532,15 @@ export function CanvasStage({
     return () => window.cancelAnimationFrame(id)
   }, [size.w, size.h, fitToView])
 
-  // Machado 2009 / BT.709 视觉核验实时离屏渲染（同时支撑全图与可拖动分屏对比帘）
+  // 分档 DPI，避免开启光学核验时连续滚轮缩放逐帧全图重绘造成卡顿
+  const visionDpi = view.zoom > 1.35 ? 160 : 120
+
+  // Machado 2009 / BT.709 / ImageJ HiLo 视觉核验实时离屏渲染（同时支撑全图与可拖动分屏对比帘）
   useEffect(() => {
     if (visionMode === 'normal') return
     const canvas = visionCanvasRef.current
     if (!canvas) return
-    const previewDpi = Math.min(180, Math.max(96, Math.round(130 * clamp(view.zoom, 0.8, 1.5))))
-    const rendered = renderFigureToCanvas(
+    const rendered = renderFigureWithVision(
       {
         canvasW: computed.canvasW,
         canvasH: computed.canvasH,
@@ -550,14 +552,9 @@ export function CanvasStage({
         insets,
         annotations,
       },
-      previewDpi,
+      visionDpi,
+      visionMode,
     )
-    const rctx = rendered.getContext('2d')
-    if (rctx) {
-      const imgData = rctx.getImageData(0, 0, rendered.width, rendered.height)
-      applyVisionMatrixToImageData(imgData, visionMode)
-      rctx.putImageData(imgData, 0, 0)
-    }
     canvas.width = rendered.width
     canvas.height = rendered.height
     const dst = canvas.getContext('2d')
@@ -574,7 +571,7 @@ export function CanvasStage({
     scaleBarConfig,
     insets,
     annotations,
-    view.zoom,
+    visionDpi,
   ])
 
   /** 屏幕坐标 -> 印刷纸张物理毫米坐标 */
@@ -1565,7 +1562,7 @@ export function CanvasStage({
               ) : null}
             </svg>
 
-            {/* 防误贴重复 / 重叠冲突警示框叠加层（Proofig / Imagetwin 范式） */}
+            {/* 防误贴重复 / 重叠冲突警示框叠加层（Proofig / Imagetwin 范式：红色虚线 + 局部重叠子框） */}
             {highlightDuplications && duplications.length > 0
               ? duplications.map((dup) => {
                   const idxA = panels.findIndex((p) => p.id === dup.panelAId)
@@ -1573,11 +1570,12 @@ export function CanvasStage({
                   const rA = idxA >= 0 ? computed.rects[idxA] : undefined
                   const rB = idxB >= 0 ? computed.rects[idxB] : undefined
                   const pct = Math.round(dup.similarity * 100)
+                  const formattedB = formatLabel(dup.panelBLabel, labelConfig.style)
                   return (
                     <Fragment key={dup.id}>
                       {rA ? (
                         <div
-                          className="pointer-events-none absolute z-[33] border-2 border-[#dc2626] bg-[#dc2626]/10"
+                          className="pointer-events-none absolute z-[33] border-2 border-dashed border-[#dc2626] bg-[#dc2626]/10"
                           style={{
                             left: mmToPx(rA.x),
                             top: mmToPx(rA.y),
@@ -1585,14 +1583,25 @@ export function CanvasStage({
                             height: mmToPx(rA.h),
                           }}
                         >
+                          {dup.overlapA ? (
+                            <div
+                              className="absolute border-2 border-dashed border-[#f59e0b] bg-[#f59e0b]/15"
+                              style={{
+                                left: `${dup.overlapA.x * 100}%`,
+                                top: `${dup.overlapA.y * 100}%`,
+                                width: `${dup.overlapA.w * 100}%`,
+                                height: `${dup.overlapA.h * 100}%`,
+                              }}
+                            />
+                          ) : null}
                           <span className="absolute bottom-1.5 left-1.5 whitespace-nowrap rounded-[3px] bg-[#dc2626] px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                            重复冲突 / {dup.panelBLabel} ({pct}%)
+                            重复冲突 / {formattedB} ({pct}%)
                           </span>
                         </div>
                       ) : null}
                       {rB ? (
                         <div
-                          className="pointer-events-none absolute z-[33] border-2 border-[#dc2626] bg-[#dc2626]/10"
+                          className="pointer-events-none absolute z-[33] border-2 border-dashed border-[#dc2626] bg-[#dc2626]/10"
                           style={{
                             left: mmToPx(rB.x),
                             top: mmToPx(rB.y),
@@ -1600,6 +1609,17 @@ export function CanvasStage({
                             height: mmToPx(rB.h),
                           }}
                         >
+                          {dup.overlapB ? (
+                            <div
+                              className="absolute border-2 border-dashed border-[#f59e0b] bg-[#f59e0b]/15"
+                              style={{
+                                left: `${dup.overlapB.x * 100}%`,
+                                top: `${dup.overlapB.y * 100}%`,
+                                width: `${dup.overlapB.w * 100}%`,
+                                height: `${dup.overlapB.h * 100}%`,
+                              }}
+                            />
+                          ) : null}
                           <span className="absolute bottom-1.5 left-1.5 whitespace-nowrap rounded-[3px] bg-[#dc2626] px-1.5 py-0.5 text-[10px] font-semibold text-white">
                             {dup.transform} ({pct}%)
                           </span>
@@ -1701,8 +1721,8 @@ export function CanvasStage({
             <div
               className="studio-elevated fixed z-50 w-[264px] origin-top-left animate-popover-in rounded-[10px] border p-3 shadow-popover"
               style={{
-                left: clamp(effectiveCalibPending.clientX + 12, 260, window.innerWidth - 280),
-                top: clamp(effectiveCalibPending.clientY - 24, 60, window.innerHeight - 210),
+                left: clamp(effectiveCalibPending.clientX + 12, 12, Math.max(12, window.innerWidth - 276)),
+                top: clamp(effectiveCalibPending.clientY - 24, 56, Math.max(56, window.innerHeight - 210)),
               }}
               onPointerDown={(e) => e.stopPropagation()}
             >
@@ -1780,11 +1800,11 @@ export function CanvasStage({
             <ShieldCheck size={13} className="shrink-0" />
             本地离线 · 0 上传
           </span>
-          <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-[#7c8496]">
+          <span className="hidden shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-[#7c8496] md:inline">
             {round1(computed.canvasW)} × {round1(computed.canvasH)} mm
           </span>
           {syncEnabled ? (
-            <span className="shrink-0 whitespace-nowrap rounded-[5px] bg-[#1d5fe0]/12 px-2 py-[1px] text-[11px] font-medium text-[#1d5fe0] dark:bg-[#3b82f6]/18 dark:text-[#93c5fd]">
+            <span className="hidden shrink-0 whitespace-nowrap rounded-[5px] bg-[#1d5fe0]/12 px-2 py-[1px] text-[11px] font-medium text-[#1d5fe0] sm:inline dark:bg-[#3b82f6]/18 dark:text-[#93c5fd]">
               同步 ROI 已开启
             </span>
           ) : null}
@@ -1801,7 +1821,7 @@ export function CanvasStage({
           </button>
           <button
             type="button"
-            className="rounded-[4px] px-1.5 py-0.5 font-mono text-[11px] font-medium transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
+            className="hidden rounded-[4px] px-1.5 py-0.5 font-mono text-[11px] font-medium transition-colors hover:bg-black/[0.06] sm:inline dark:hover:bg-white/[0.08]"
             onClick={() => commitView({ zoom: 1, x: 0, y: 0 })}
           >
             100%
@@ -1827,7 +1847,7 @@ export function CanvasStage({
           </button>
         </div>
 
-        <div className="min-w-[116px] shrink-0 whitespace-nowrap text-right font-mono text-[11px] font-medium tabular-nums text-[#7c8496]">
+        <div className="hidden min-w-[116px] shrink-0 whitespace-nowrap text-right font-mono text-[11px] font-medium tabular-nums text-[#7c8496] sm:block">
           {cursorMM
             ? `X ${round1(cursorMM.x).toFixed(1)} · Y ${round1(cursorMM.y).toFixed(1)} mm`
             : '—'}

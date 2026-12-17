@@ -81,7 +81,7 @@ export function HistogramControl({
       }
     }
 
-    // 线性 / Gamma 映射曲线
+    // 线性 / Gamma / 反色映射曲线
     ctx.strokeStyle = '#60a5fa'
     ctx.lineWidth = 1.5
     ctx.beginPath()
@@ -90,7 +90,8 @@ export function HistogramControl({
       const v = (px / W) * 255
       let t = (v - adjustments.minVal) / Math.max(1, adjustments.maxVal - adjustments.minVal)
       t = t <= 0 ? 0 : t >= 1 ? 1 : Math.pow(t, invG)
-      const py = H - 3 - t * (H - 6)
+      const yNorm = adjustments.invert ? 1 - t : t
+      const py = H - 3 - yNorm * (H - 6)
       if (px === 0) ctx.moveTo(px, py)
       else ctx.lineTo(px, py)
     }
@@ -109,7 +110,7 @@ export function HistogramControl({
     ctx.moveTo(maxX - 0.5, 0)
     ctx.lineTo(maxX - 0.5, H)
     ctx.stroke()
-  }, [stats, adjustments.minVal, adjustments.maxVal, adjustments.gamma])
+  }, [stats, adjustments.minVal, adjustments.maxVal, adjustments.gamma, adjustments.invert])
 
   const overPct = (stats.overClippedRatio * 100).toFixed(1)
   const underPct = (stats.underClippedRatio * 100).toFixed(1)
@@ -119,9 +120,9 @@ export function HistogramControl({
       <div className="overflow-hidden rounded-[8px] ring-1 ring-inset ring-black/15 shadow-[inset_0_1px_3px_rgba(0,0,0,0.6)] dark:ring-white/[0.09]">
         <canvas ref={canvasRef} className="block h-[66px] w-full" />
         <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#13161e] px-2.5 py-1.5 font-mono text-[10.5px] font-medium tabular-nums text-[#96a0b5]">
-          <span>欠曝 0 · {underPct}%</span>
+          <span>死黑 ≤2 · {underPct}%</span>
           <span className={stats.overClippedRatio > 0.025 ? 'font-semibold text-[#f87171]' : ''}>
-            过曝 255 · {overPct}%
+            过曝 ≥253 · {overPct}%
           </span>
         </div>
       </div>

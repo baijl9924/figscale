@@ -106,7 +106,8 @@ export async function importImageFiles(files: File[]): Promise<ImportResult> {
               note: page.calibrationSource ?? 'TIFF 本地解码',
               umPerPx: page.umPerPx,
               calibrationSource: page.calibrationSource,
-              sha256: hash,
+              // 多页 TIFF 为每帧追加帧序号后缀，避免 Z-stack / 多通道不同帧被误判为同源重复
+              sha256: pages.length > 1 && hash !== 'unavailable' ? `${hash}#frame-${index + 1}` : hash,
             }),
           )
         })

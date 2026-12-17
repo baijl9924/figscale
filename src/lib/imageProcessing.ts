@@ -128,26 +128,48 @@ export function computePanelHistogram(
   const total = sw * sh
   let under = 0
   let over = 0
-  const span = Math.max(1, adj.maxVal - adj.minVal)
+  const minV = clamp(adj.minVal, 0, 254)
+  const maxV = clamp(adj.maxVal, minV + 1, 255)
+  const span = Math.max(1, maxV - minV)
   const invGamma = 1 / Math.max(0.2, adj.gamma)
+  const useGamma = Math.abs(adj.gamma - 1) > 0.005
+
+  const ramp = new Uint8Array(256)
+  for (let i = 0; i < 256; i++) {
+    let t = (i - minV) / span
+    if (t <= 0) t = 0
+    else if (t >= 1) t = 1
+    else if (useGamma) t = Math.pow(t, invGamma)
+    let mapped = Math.round(t * 255)
+    if (adj.invert) mapped = 255 - mapped
+    ramp[i] = mapped
+  }
 
   for (let i = 0; i < total; i++) {
     const o = i * 4
+    const r = data[o]
+    const g = data[o + 1]
+    const b = data[o + 2]
     let v: number
-    if (adj.channelMode === 'red') v = data[o]
-    else if (adj.channelMode === 'green') v = data[o + 1]
-    else if (adj.channelMode === 'blue') v = data[o + 2]
-    else v = Math.round(0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2])
+    let outLevel: number
+    if (adj.channelMode === 'red') {
+      v = r
+      outLevel = ramp[r]
+    } else if (adj.channelMode === 'green') {
+      v = g
+      outLevel = ramp[g]
+    } else if (adj.channelMode === 'blue') {
+      v = b
+      outLevel = ramp[b]
+    } else {
+      v = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)
+      // RGB 全彩通道按任意通道最高输出评估饱和截断（与 HiLo 红蓝诊断保持严格一致，不漏报纯红/纯绿荧光过曝）
+      outLevel = Math.max(ramp[r], ramp[g], ramp[b])
+    }
     counts[v]++
 
-    // 评估当前 Min/Max/Gamma 窗映射后的饱和截断情况
-    let mapped = (v - adj.minVal) / span
-    if (mapped <= 0) mapped = 0
-    else if (mapped >= 1) mapped = 1
-    else if (Math.abs(adj.gamma - 1) > 0.005) mapped = Math.pow(mapped, invGamma)
-    const outByte = adj.invert ? 255 - Math.round(mapped * 255) : Math.round(mapped * 255)
-    if (outByte <= 0) under++
-    if (outByte >= 255) over++
+    if (outLevel <= 2) under++
+    if (outLevel >= 253) over++
   }
 
   let maxBin = 1
@@ -160,7 +182,7 @@ export function computePanelHistogram(
     bins[i] = Math.log1p(counts[i]) / Math.log1p(maxBin)
   }
 
-  // 计算 0.2% 和 99.8% 分位点供一键 Auto-Stretch
+  // 计算 0.2% 和 99.8% 分位点供一键 Auto-Stretch（严格约束在 0..255 内）
   const lowTarget = total * 0.002
   const highTarget = total * 0.998
   let acc = 0
@@ -174,10 +196,11 @@ export function computePanelHistogram(
       foundLow = true
     }
     if (acc >= highTarget) {
-      autoMax = Math.max(autoMin + 8, i)
+      autoMax = Math.min(255, Math.max(autoMin + 8, i))
       break
     }
   }
+  autoMin = Math.min(autoMin, Math.max(0, autoMax - 8))
 
   return {
     bins,
