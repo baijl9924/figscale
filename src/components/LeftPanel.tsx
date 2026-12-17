@@ -319,7 +319,11 @@ export function LeftPanel({
                         }}
                         onClick={() => onArmFigure(armed ? null : fig.id)}
                         title={`${fig.name} (${fig.width}×${fig.height}px)${
-                          fig.calibrationSource ? `\n${fig.calibrationSource}` : '\n未校准物理标尺'
+                          fig.calibrationSource
+                            ? `\n${fig.calibrationSource}`
+                            : fig.nonMicroscopy
+                              ? '\n非显微图像（无需物理标尺）'
+                              : '\n未校准物理标尺'
                         }`}
                         className={`group relative cursor-pointer overflow-hidden rounded-[8px] bg-[#ffffff] shadow-[0_1px_2px_rgba(15,18,28,0.06)] transition-colors dark:bg-[#1a1e26] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_1px_3px_rgba(0,0,0,0.45)] ${
                           armed
@@ -350,7 +354,7 @@ export function LeftPanel({
                             </span>
                             {!fig.umPerPx ? (
                               <span className="whitespace-nowrap font-sans text-[10.5px] text-[#9098aa]">
-                                未校准
+                                {fig.nonMicroscopy ? '免标尺' : '未校准'}
                               </span>
                             ) : null}
                           </div>

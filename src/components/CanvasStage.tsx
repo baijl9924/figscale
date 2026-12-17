@@ -1774,23 +1774,23 @@ export function CanvasStage({
       </div>
 
       {/* 极细底部状态栏（30px）：离线状态 | 精加工缩放胶囊 | 实时物理毫米坐标 */}
-      <footer className="studio-surface flex h-[30px] shrink-0 items-center justify-between border-t px-3.5 text-[11.5px] text-[#646b7a] dark:text-[#8c94a8]">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 font-medium text-[#15803d] dark:text-[#4ade80]">
-            <ShieldCheck size={13} />
+      <footer className="studio-surface flex h-[30px] shrink-0 items-center justify-between gap-2 overflow-hidden border-t px-3.5 text-[11.5px] text-[#646b7a] dark:text-[#8c94a8]">
+        <div className="flex min-w-0 items-center gap-2.5 overflow-hidden">
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium text-[#15803d] dark:text-[#4ade80]">
+            <ShieldCheck size={13} className="shrink-0" />
             本地离线 · 0 上传
           </span>
-          <span className="font-mono text-[11px] tabular-nums text-[#7c8496]">
+          <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-[#7c8496]">
             {round1(computed.canvasW)} × {round1(computed.canvasH)} mm
           </span>
           {syncEnabled ? (
-            <span className="rounded-[5px] bg-[#1d5fe0]/12 px-2 py-[1px] text-[11px] font-medium text-[#1d5fe0] dark:bg-[#3b82f6]/18 dark:text-[#93c5fd]">
+            <span className="shrink-0 whitespace-nowrap rounded-[5px] bg-[#1d5fe0]/12 px-2 py-[1px] text-[11px] font-medium text-[#1d5fe0] dark:bg-[#3b82f6]/18 dark:text-[#93c5fd]">
               同步 ROI 已开启
             </span>
           ) : null}
         </div>
 
-        <div className="fs-well flex items-center gap-0.5 rounded-[7px] px-1 py-0.5">
+        <div className="fs-well flex shrink-0 items-center gap-0.5 rounded-[7px] px-1 py-0.5">
           <button
             type="button"
             className="rounded-[4px] px-1.5 py-0.5 transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
@@ -1827,7 +1827,7 @@ export function CanvasStage({
           </button>
         </div>
 
-        <div className="w-[168px] text-right font-mono text-[11px] font-medium tabular-nums text-[#7c8496]">
+        <div className="min-w-[116px] shrink-0 whitespace-nowrap text-right font-mono text-[11px] font-medium tabular-nums text-[#7c8496]">
           {cursorMM
             ? `X ${round1(cursorMM.x).toFixed(1)} · Y ${round1(cursorMM.y).toFixed(1)} mm`
             : '—'}

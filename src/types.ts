@@ -98,6 +98,8 @@ export interface PanelSlot {
   figureId: string | null
   /** 可选顶部短标签（如拆通道生成的 "Nuclei (Ch1)" / "F-actin (Ch2)" / "Merge"） */
   headerTag?: string
+  /** 非显微图像（如 Western Blot / 统计图），豁免物理长度标尺校准预警 */
+  scaleBarExempt?: boolean
   fit: FitMode
   viewport: PanelViewport
   syncSelected: boolean
@@ -149,6 +151,8 @@ export interface ComputedLayout {
 export interface FigureItem {
   id: string
   name: string
+  /** 可选英文标准名（用于英文 Figure Legend，避免中英文混杂） */
+  enName?: string
   width: number
   height: number
   canvas: HTMLCanvasElement
@@ -156,6 +160,8 @@ export interface FigureItem {
   origin: 'imported' | 'sample'
   note?: string
   umPerPx: number | null
+  /** 非显微图像（如 Western Blot 凝胶条带），无需物理长度标尺 */
+  nonMicroscopy?: boolean
   calibrationSource?: string
   sha256?: string
   detectedStripPx?: number

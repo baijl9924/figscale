@@ -335,6 +335,164 @@ try {
   console.log(
     `PASS [P1 Export Parity]: SVG colorbar + CJK tag, PDF vector colorbar (${bufBase.length}B -> ${bufColorbar.length}B), PDF Chinese headerTag XObjects (${countDo(pageBase)} -> ${countDo(pageZhTag)})`,
   )
+
+  /* =====================================================================
+   * 4. P1 Regression: STEM nm metrology, English Legend purity, WB QA exemption
+   * ===================================================================== */
+  const samplesMod = await server.ssrLoadModule('/src/lib/samples/index.ts')
+  const geomMod = await server.ssrLoadModule('/src/lib/geometry.ts')
+  const insetMod = await server.ssrLoadModule('/src/lib/inset.ts')
+
+  const stemSpec = samplesMod.SAMPLE_SPECS.find((s) => s.key === 'sem-lattice')
+  assert.ok(stemSpec, 'sem-lattice sample must exist')
+  assert.ok(stemSpec.umPerPx > 0 && stemSpec.umPerPx < 0.0001, `STEM umPerPx must be in nm scale, got ${stemSpec.umPerPx}`)
+  const stemBarUM = scaleMod.suggestBarLength({ width: 1200, umPerPx: stemSpec.umPerPx })
+  assert.ok(
+    scaleMod.formatPhysicalLength(stemBarUM).endsWith(' nm'),
+    `STEM scale bar must format in nm, got ${scaleMod.formatPhysicalLength(stemBarUM)}`,
+  )
+
+  const wbFig = {
+    id: 'f-wb',
+    name: 'Western Blot 条带',
+    enName: 'Western blot bands',
+    width: 2160,
+    height: 744,
+    canvas: makeMockCanvas(2160, 744),
+    previewUrl: '',
+    origin: 'sample',
+    umPerPx: null,
+    nonMicroscopy: true,
+  }
+  const semFig = {
+    id: 'f-sem',
+    name: 'SEM 纳米微球',
+    enName: 'SEM nanospheres',
+    width: 2400,
+    height: 1800,
+    canvas: makeMockCanvas(2400, 1800),
+    previewUrl: '',
+    origin: 'sample',
+    umPerPx: 10 / 264,
+    detectedStripPx: 151,
+  }
+  const wbLayout = {
+    journalId: 'cell-2col',
+    widthMM: 174,
+    grid: { cols: 2, gapMM: 2.5, marginMM: 2 },
+    aspectMode: 'uniform',
+    panelAspect: 4 / 3,
+  }
+  const wbPanels = [
+    {
+      id: 'pw1',
+      label: 'A',
+      figureId: 'f-wb',
+      scaleBarExempt: true,
+      fit: 'contain',
+      viewport: typesMod.defaultViewport(),
+      syncSelected: false,
+      colSpan: 2,
+      rowSpan: 1,
+      scaleBar: { enabled: false, lengthUM: 10 },
+      adjustments: typesMod.defaultAdjustments(),
+    },
+    {
+      id: 'pw2',
+      label: 'B',
+      figureId: 'f-sem',
+      fit: 'cover',
+      viewport: typesMod.defaultViewport(),
+      syncSelected: false,
+      colSpan: 1,
+      rowSpan: 1,
+      scaleBar: typesMod.defaultPanelScaleBar(10),
+      adjustments: { ...typesMod.defaultAdjustments(), cropBottomPx: 151 },
+    },
+  ]
+  const wbFigMap = new Map([
+    ['f-wb', wbFig],
+    ['f-sem', semFig],
+  ])
+  const wbComputed = geomMod.computeLayout(wbLayout, wbPanels, wbFigMap)
+  const wbAudit = qualityMod.runQualityAudit({
+    layout: wbLayout,
+    computed: wbComputed,
+    panels: wbPanels,
+    figureMap: wbFigMap,
+    labelConfig: typesMod.defaultLabelConfig(),
+    scaleBarConfig: typesMod.defaultScaleBarConfig(),
+    insets: [],
+  })
+  assert.ok(
+    !wbAudit.items.some((i) => i.id === 'scalebar' && i.severity === 'warn'),
+    'Non-microscopy Western Blot panel must not trigger uncalibrated scalebar warning',
+  )
+
+  // Verify English Legend has zero leaked CJK characters for built-in samples
+  const legendEn = qualityMod.generateFigureLegend({
+    lang: 'en',
+    sheetTitle: 'Fig 1',
+    panels: wbPanels,
+    figureMap: wbFigMap,
+    computed: wbComputed,
+    labelConfig: typesMod.defaultLabelConfig(),
+    scaleBarConfig: typesMod.defaultScaleBarConfig(),
+    insets: [],
+  })
+  assert.ok(!/[\u4e00-\u9fff]/.test(legendEn), `English Legend must not leak CJK text: ${legendEn}`)
+  assert.ok(legendEn.includes('Western blot bands') && legendEn.includes('SEM nanospheres'))
+
+  // Verify Nature 1+2 default inset magnification >= 1.5x AND inset DPI >= 300 dpi
+  const heroLayout = {
+    journalId: 'nature-2col',
+    widthMM: 183,
+    grid: { cols: 3, gapMM: 2.5, marginMM: 2 },
+    aspectMode: 'uniform',
+    panelAspect: 4 / 3,
+  }
+  const heroPanel = {
+    id: 'hp0',
+    label: 'A',
+    figureId: 'f-sem',
+    fit: 'cover',
+    viewport: typesMod.defaultViewport(),
+    syncSelected: false,
+    colSpan: 2,
+    rowSpan: 2,
+    scaleBar: typesMod.defaultPanelScaleBar(10),
+    adjustments: { ...typesMod.defaultAdjustments(), cropBottomPx: 151 },
+  }
+  const heroComputed = geomMod.computeLayout(heroLayout, [heroPanel], wbFigMap)
+  const heroInset = {
+    id: 'hi0',
+    sourcePanelId: 'hp0',
+    roi: { x: 0.36, y: 0.27, w: 0.16, h: 0.16 },
+    xMM: heroComputed.rects[0].x + 3.5,
+    yMM: heroComputed.rects[0].y + heroComputed.rects[0].h - 25.5,
+    wMM: 32,
+    connect: true,
+    color: '#f59e0b',
+    borderMM: 0.42,
+    showScaleBar: true,
+  }
+  const roiRectMM = insetMod.roiPaperMM(
+    {
+      rect: heroComputed.rects[0],
+      figure: semFig,
+      fit: heroPanel.fit,
+      viewport: heroPanel.viewport,
+      adjustments: heroPanel.adjustments,
+    },
+    heroInset.roi,
+  )
+  const heroMag = insetMod.magnificationOf(heroInset.wMM, roiRectMM.w)
+  const heroInsetDpi = geomMod.insetEffectiveDpi(heroInset, semFig, heroPanel.adjustments)
+  assert.ok(heroMag >= 1.5, `Hero inset magnification must be >=1.5x, got ${heroMag.toFixed(2)}x`)
+  assert.ok(heroInsetDpi >= 300, `Hero inset DPI must be >=300 dpi, got ${Math.round(heroInsetDpi)} dpi`)
+  console.log(
+    `PASS [P1 Metrology & Polish]: STEM nm bar (${scaleMod.formatPhysicalLength(stemBarUM)}), WB exempt, clean EN Legend, hero inset ${heroMag.toFixed(2)}x @ ${Math.round(heroInsetDpi)} dpi`,
+  )
 } finally {
   await server.close()
 }

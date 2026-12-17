@@ -30,8 +30,10 @@ export type SampleKey = 'sem-nano' | 'sem-lattice' | 'fluorescence' | 'ihc' | 'w
 export interface SampleSpec {
   key: SampleKey
   name: string
+  enName: string
   note: string
   umPerPx: number | null
+  nonMicroscopy?: boolean
   calibrationSource?: string
   draw: () => HTMLCanvasElement
 }
@@ -40,22 +42,25 @@ export const SAMPLE_SPECS: SampleSpec[] = [
   {
     key: 'sem-nano',
     name: 'SEM 纳米微球',
+    enName: 'SEM nanospheres',
     note: 'Zeiss Sigma 300 · 10 µm',
-    umPerPx: 10 / 176,
-    calibrationSource: 'Zeiss 标尺校准 (10 µm = 176 px)',
+    umPerPx: 10 / 264,
+    calibrationSource: 'Zeiss 标尺校准 (10 µm = 264 px)',
     draw: drawSemNanospheres,
   },
   {
     key: 'sem-lattice',
     name: 'STEM 高倍晶格',
-    note: 'FEI Talos · 2 µm',
-    umPerPx: 2 / 96,
-    calibrationSource: 'FEI 标尺校准 (2 µm = 96 px)',
+    enName: 'STEM atomic lattice',
+    note: 'FEI Talos F200X · 2 nm',
+    umPerPx: 0.002 / 96,
+    calibrationSource: 'FEI 标尺校准 (2 nm = 96 px)',
     draw: drawSemLattice,
   },
   {
     key: 'fluorescence',
     name: '荧光双通道细胞',
+    enName: 'Dual-channel fluorescence cells',
     note: '红核 + 绿骨架（可测色盲/拆通道）',
     umPerPx: 20 / 160,
     calibrationSource: '40× 物镜标定 (0.125 µm/px)',
@@ -64,6 +69,7 @@ export const SAMPLE_SPECS: SampleSpec[] = [
   {
     key: 'ihc',
     name: 'IHC 组织染色对比',
+    enName: 'IHC tissue staining comparison',
     note: '阴性对照 / Ki-67 阳性',
     umPerPx: 50 / 150,
     calibrationSource: '20× 病理扫描 (0.333 µm/px)',
@@ -72,8 +78,10 @@ export const SAMPLE_SPECS: SampleSpec[] = [
   {
     key: 'western-blot',
     name: 'Western Blot 条带',
+    enName: 'Western blot bands',
     note: 'p-AKT / AKT / β-Actin',
     umPerPx: null,
+    nonMicroscopy: true,
     draw: drawWesternBlot,
   },
 ]
@@ -95,6 +103,7 @@ export function buildSampleFigure(spec: SampleSpec): FigureItem {
   return {
     id: uid('fig'),
     name: spec.name,
+    enName: spec.enName,
     width: canvas.width,
     height: canvas.height,
     canvas,
@@ -102,6 +111,7 @@ export function buildSampleFigure(spec: SampleSpec): FigureItem {
     origin: 'sample',
     note: spec.note,
     umPerPx: spec.umPerPx,
+    nonMicroscopy: spec.nonMicroscopy,
     calibrationSource: spec.calibrationSource,
     detectedStripPx,
   }
@@ -141,13 +151,19 @@ export const DEMO_SCENES: DemoSceneMeta[] = [
 function makeSlot(
   index: number,
   fig: FigureItem,
-  opts: Partial<Pick<PanelSlot, 'colSpan' | 'rowSpan' | 'fit' | 'adjustments' | 'headerTag' | 'syncSelected'>> = {},
+  opts: Partial<
+    Pick<
+      PanelSlot,
+      'colSpan' | 'rowSpan' | 'fit' | 'adjustments' | 'headerTag' | 'syncSelected' | 'scaleBarExempt'
+    >
+  > = {},
 ): PanelSlot {
   return {
     id: uid('panel'),
     label: panelLabel(index),
     figureId: fig.id,
     headerTag: opts.headerTag,
+    scaleBarExempt: opts.scaleBarExempt ?? Boolean(fig.nonMicroscopy),
     fit: opts.fit ?? 'cover',
     viewport: defaultViewport(),
     syncSelected: opts.syncSelected ?? false,
@@ -187,7 +203,7 @@ export function buildDemoSheet(
       colSpan: 2,
       rowSpan: 2,
       fit: 'cover',
-      adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 101 },
+      adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 151 },
     })
     const p1 = makeSlot(1, fFluor, { colSpan: 1, rowSpan: 1, fit: 'cover' })
     const p2 = makeSlot(2, fLattice, {
@@ -206,10 +222,10 @@ export function buildDemoSheet(
       {
         id: uid('inset'),
         sourcePanelId: p0.id,
-        roi: { x: 0.32, y: 0.24, w: 0.28, h: 0.28 },
+        roi: { x: 0.36, y: 0.27, w: 0.16, h: 0.16 },
         xMM: r0.x + 3.5,
-        yMM: r0.y + r0.h - 28,
-        wMM: 28,
+        yMM: r0.y + r0.h - 25.5,
+        wMM: 32,
         connect: true,
         color: '#f59e0b',
         borderMM: 0.42,
@@ -312,7 +328,7 @@ export function buildDemoSheet(
     const p0 = makeSlot(0, fBlot, { colSpan: 3, rowSpan: 1, fit: 'contain' })
     p0.scaleBar.enabled = false
     const p1 = makeSlot(1, fNano, {
-      adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 101 },
+      adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 151 },
     })
     const p2 = makeSlot(2, fFluor, {
       adjustments: { ...defaultAdjustments(), lut: 'magenta-cyan' },
@@ -345,7 +361,7 @@ export function buildDemoSheet(
   }
   const p0 = makeSlot(0, fNano, {
     headerTag: 'Control',
-    adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 101 },
+    adjustments: { ...defaultAdjustments(), cropBottomPx: fNano.detectedStripPx ?? 151 },
   })
   const p1 = makeSlot(1, fFluor, {
     headerTag: 'Treated (Over-sat)',
@@ -355,7 +371,7 @@ export function buildDemoSheet(
     headerTag: 'Sample B (90° Dup!)',
     adjustments: {
       ...defaultAdjustments(),
-      cropBottomPx: fNano.detectedStripPx ?? 101,
+      cropBottomPx: fNano.detectedStripPx ?? 151,
       rotation: 90,
     },
   })

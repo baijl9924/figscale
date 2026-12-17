@@ -2,15 +2,19 @@ import { createCanvas, ctx2d } from '../canvas'
 import { addGrain, mulberry32 } from './common'
 
 /**
- * 样本 ⑤：宽幅 Western Blot 蛋白免疫印迹条带（1800 × 620）
+ * 样本 ⑤：宽幅 Western Blot 蛋白免疫印迹条带（2160 × 744，满足通栏 ≥300 DPI）
  * 专门用于演示跨栏通栏排版（上 1 宽 + 下 3 联）与线性反色/对比度调节。
  */
 export function drawWesternBlot(): HTMLCanvasElement {
   const W = 1800
   const H = 620
-  const canvas = createCanvas(W, H)
+  const SCALE = 1.2
+  const canvas = createCanvas(Math.round(W * SCALE), Math.round(H * SCALE))
   const ctx = ctx2d(canvas)
   const rng = mulberry32(0xb10742)
+
+  ctx.save()
+  ctx.scale(SCALE, SCALE)
 
   // PVDF 膜浅灰微噪底色
   ctx.fillStyle = '#e7e8eb'
@@ -86,6 +90,7 @@ export function drawWesternBlot(): HTMLCanvasElement {
     })
   }
 
-  addGrain(ctx, W, H, rng, 14)
+  ctx.restore()
+  addGrain(ctx, canvas.width, canvas.height, rng, 14)
   return canvas
 }

@@ -1299,11 +1299,13 @@ export function downloadProvenanceJson(params: ProvenanceManifestParams): void {
 interface SerializedFigure {
   id: string
   name: string
+  enName?: string
   width: number
   height: number
   origin: FigureItem['origin']
   note?: string
   umPerPx: number | null
+  nonMicroscopy?: boolean
   calibrationSource?: string
   sha256?: string
   dataUrl: string
@@ -1330,11 +1332,13 @@ export function downloadProjectFile(params: {
     figures: params.figures.map((f) => ({
       id: f.id,
       name: f.name,
+      enName: f.enName,
       width: f.width,
       height: f.height,
       origin: f.origin,
       note: f.note,
       umPerPx: f.umPerPx,
+      nonMicroscopy: f.nonMicroscopy,
       calibrationSource: f.calibrationSource,
       sha256: f.sha256,
       dataUrl: f.canvas.toDataURL('image/png'),
@@ -1370,6 +1374,7 @@ export async function loadProjectFile(file: File): Promise<{
     figures.push({
       id: sf.id,
       name: sf.name,
+      enName: sf.enName,
       width: canvas.width,
       height: canvas.height,
       canvas,
@@ -1377,6 +1382,7 @@ export async function loadProjectFile(file: File): Promise<{
       origin: sf.origin,
       note: sf.note,
       umPerPx: sf.umPerPx,
+      nonMicroscopy: sf.nonMicroscopy,
       calibrationSource: sf.calibrationSource,
       sha256: sf.sha256,
       detectedStripPx: detectInstrumentStrip(canvas),

@@ -597,10 +597,20 @@ export function RightPanel({
                       label="像素物理比例"
                       value={
                         selectedFigure.umPerPx
-                          ? `${(selectedFigure.umPerPx * 1000).toFixed(1)} nm/px`
-                          : '未校准'
+                          ? selectedFigure.umPerPx * 1000 >= 1
+                            ? `${(selectedFigure.umPerPx * 1000).toFixed(1)} nm/px`
+                            : `${(selectedFigure.umPerPx * 1000).toFixed(3)} nm/px`
+                          : selectedFigure.nonMicroscopy || selectedPanel.scaleBarExempt
+                            ? '免物理标尺'
+                            : '未校准'
                       }
-                      tone={selectedFigure.umPerPx ? 'default' : 'warn'}
+                      tone={
+                        selectedFigure.umPerPx ||
+                        selectedFigure.nonMicroscopy ||
+                        selectedPanel.scaleBarExempt
+                          ? 'default'
+                          : 'warn'
+                      }
                     />
                   </div>
                 ) : null}
@@ -755,15 +765,40 @@ export function RightPanel({
                         ariaLabel="显示物理标尺"
                       />
                     </Field>
+                    {!selectedFigure.umPerPx ? (
+                      <Field label="非显微图免标尺">
+                        <Switch
+                          checked={Boolean(selectedPanel.scaleBarExempt || selectedFigure.nonMicroscopy)}
+                          onChange={(exempt) => {
+                            onPanelChange(selectedPanel.id, { scaleBarExempt: exempt })
+                            if (exempt) onPanelScaleBarChange(selectedPanel.id, { enabled: false })
+                          }}
+                          ariaLabel="非显微图免物理标尺"
+                        />
+                      </Field>
+                    ) : null}
                     <Field label="标尺长度">
-                      <NumberInput
-                        value={selectedPanel.scaleBar.lengthUM}
-                        min={0.01}
-                        max={100000}
-                        step={0.5}
-                        suffix="µm"
-                        onChange={(v) => onPanelScaleBarChange(selectedPanel.id, { lengthUM: v })}
-                      />
+                      {selectedPanel.scaleBar.lengthUM < 1 ? (
+                        <NumberInput
+                          value={round1(selectedPanel.scaleBar.lengthUM * 1000)}
+                          min={0.1}
+                          max={999}
+                          step={1}
+                          suffix="nm"
+                          onChange={(v) =>
+                            onPanelScaleBarChange(selectedPanel.id, { lengthUM: v / 1000 })
+                          }
+                        />
+                      ) : (
+                        <NumberInput
+                          value={selectedPanel.scaleBar.lengthUM}
+                          min={0.001}
+                          max={100000}
+                          step={0.5}
+                          suffix="µm"
+                          onChange={(v) => onPanelScaleBarChange(selectedPanel.id, { lengthUM: v })}
+                        />
+                      )}
                     </Field>
                     <div className="fs-btn-group">
                       <button
@@ -1251,7 +1286,7 @@ export function RightPanel({
                   className="flex-1 text-[11px]"
                   onClick={() => handleGenerateDoc('en')}
                 >
-                  生成英文 ({docMode === 'legend' ? 'Legend' : 'Methods'})
+                  {`生成英文 (${docMode === 'legend' ? 'Legend' : 'Methods'})`}
                 </button>
                 <button
                   type="button"
@@ -1339,9 +1374,15 @@ export function RightPanel({
             <SectionBlock title="遵循的学术规范">
               <ul className="space-y-1 text-[10.5px] leading-relaxed text-[#646975] dark:text-[#808798]">
                 <li>• ASM / Proofig / Imagetwin (2023–2025) 误贴查重</li>
-                <li>• QUAREP-LiMi (*Nature Methods* 2023) 图像伦理</li>
-                <li>• Crameri (*Nature Commun.* 2020) 感知均匀色表</li>
-                <li>• Jambor (*PLOS Biology* 2021) 拆通道与色盲规范</li>
+                <li>
+                  • QUAREP-LiMi (<em>Nature Methods</em> 2023) 图像伦理
+                </li>
+                <li>
+                  • Crameri (<em>Nature Commun.</em> 2020) 感知均匀色表
+                </li>
+                <li>
+                  • Jambor (<em>PLOS Biology</em> 2021) 拆通道与色盲规范
+                </li>
               </ul>
             </SectionBlock>
           </>

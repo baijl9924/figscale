@@ -9,7 +9,7 @@ import {
 } from './common'
 
 /**
- * 样本 ②：SEM 高倍晶格电镜图
+ * 样本 ②：STEM 高倍原子晶格电镜图
  * 用三重余弦构成六方晶格强度场，并按晶粒边界改变取向，叠加位错与探测器噪声；
  * 底部带仪器黑色信息栏（仅元数据，标尺由应用统一绘制）。
  */
@@ -112,10 +112,10 @@ export function drawSemLattice(): HTMLCanvasElement {
 
   drawInstrumentStrip(ctx, W, H, {
     lines: [
-      'EHT = 3.00 kV    WD = 4.2 mm    Signal A = STEM    Mag = 250.00 K X',
+      'HT = 200 kV    WD = 4.2 mm    Signal A = HAADF-STEM    Mag = 250.00 K X',
       'Date : 15 Dec 2026    Operator = FigScale Demo    FEI Talos F200X',
     ],
-    bakedScaleBar: { px: 96, label: '2 µm' },
+    bakedScaleBar: { px: 96, label: '2 nm' },
   })
 
   return canvas

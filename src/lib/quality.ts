@@ -266,10 +266,10 @@ export function runQualityAudit(params: {
     })
   }
 
-  // 7) 物理标尺 & 字号
+  // 7) 物理标尺 & 字号（自动豁免标记为非显微/免标尺的面板，如 Western Blot）
   const uncalibrated = panels.filter((p) => {
     const f = p.figureId ? figureMap.get(p.figureId) : undefined
-    return f && !f.umPerPx
+    return f && !f.umPerPx && !f.nonMicroscopy && !p.scaleBarExempt
   })
   if (uncalibrated.length > 0) {
     items.push({
@@ -277,14 +277,21 @@ export function runQualityAudit(params: {
       severity: 'warn',
       category: '物理标尺',
       title: `${uncalibrated.length} 个面板尚未校准物理标尺`,
-      detail: '若为显微图像，按 R 在旧标尺上拉线校准或点击「自动吸附旧标尺」。',
+      detail: '若为显微图像，按 R 在旧标尺上拉线校准或点击「自动吸附旧标尺」；若为凝胶/统计图可勾选「非显微图免标尺」。',
     })
   } else if (panels.some((p) => p.figureId)) {
+    const exemptCount = panels.filter((p) => {
+      const f = p.figureId ? figureMap.get(p.figureId) : undefined
+      return f && !f.umPerPx && (f.nonMicroscopy || p.scaleBarExempt)
+    }).length
     items.push({
       id: 'scalebar-ok',
       severity: 'ok',
       category: '物理标尺',
-      title: '已载入面板全部完成物理校准',
+      title:
+        exemptCount > 0
+          ? `显微面板已完成物理校准（${exemptCount} 个非显微图已豁免）`
+          : '已载入面板全部完成物理校准',
       detail: scaleBarConfig.enabled ? '主面板与放大框微缩标尺严格按物理尺寸同步换算。' : '当前全局标尺已隐藏。',
     })
   }
@@ -365,10 +372,11 @@ export function generateFigureLegend(params: {
           ? ` (${SCIENTIFIC_LUTS[panel.adjustments.lut].short} LUT)`
           : `（${SCIENTIFIC_LUTS[panel.adjustments.lut].short} 色表）`
         : ''
+    const displayName = lang === 'en' ? (fig.enName ?? fig.name) : fig.name
     descParts.push(
       lang === 'en'
-        ? `(${tag}) ${fig.name}${chLabel}${lutInfo}`
-        : `${tag}，${fig.name}${chLabel}${lutInfo}`,
+        ? `(${tag}) ${displayName}${chLabel}${lutInfo}`
+        : `${tag}，${displayName}${chLabel}${lutInfo}`,
     )
 
     if (scaleBarConfig.enabled && panel.scaleBar.enabled && fig.umPerPx) {

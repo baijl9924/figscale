@@ -556,13 +556,22 @@ export default function App() {
 
         const built = buildDemoSheet(sceneId, byKey)
         const targetId = activeSheet.id
-        const replaced: FigureSheet = { ...built.sheet, id: targetId }
-        setSheets((prev) => prev.map((s) => (s.id === targetId ? replaced : s)))
+        const replacedBase: FigureSheet = { ...built.sheet, id: targetId }
+        setSheets((prev) => {
+          const otherTitles = new Set(prev.filter((s) => s.id !== targetId).map((s) => s.title))
+          let uniqueTitle = built.sheet.title
+          if (otherTitles.has(uniqueTitle)) {
+            let n = 2
+            while (otherTitles.has(`${built.sheet.title} (${n})`)) n++
+            uniqueTitle = `${built.sheet.title} (${n})`
+          }
+          return prev.map((s) => (s.id === targetId ? { ...replacedBase, title: uniqueTitle } : s))
+        })
         setActiveSceneId(sceneId)
         setVisionMode('normal')
         setHighlightDuplications(sceneId === 'integrity-audit')
         setSyncEnabled(sceneId === 'split-channel')
-        setSelectedPanelId(replaced.panels[0]?.id ?? null)
+        setSelectedPanelId(replacedBase.panels[0]?.id ?? null)
         setSelectedInsetId(null)
         setSelectedAnnotationId(null)
         setAutoSnappedCalib(null)
@@ -733,9 +742,12 @@ export default function App() {
             ? {
                 ...p,
                 figureId,
+                scaleBarExempt: Boolean(fig?.nonMicroscopy),
                 viewport: defaultViewport(),
                 adjustments: defaultAdjustments(),
-                scaleBar: fig ? defaultPanelScaleBar(suggestBarLength(fig)) : p.scaleBar,
+                scaleBar: fig
+                  ? { enabled: !fig.nonMicroscopy, lengthUM: suggestBarLength(fig) }
+                  : p.scaleBar,
               }
             : p,
         ),
@@ -789,6 +801,7 @@ export default function App() {
           ...a,
           figureId: b.figureId,
           headerTag: b.headerTag,
+          scaleBarExempt: b.scaleBarExempt,
           fit: b.fit,
           viewport: b.viewport,
           syncSelected: b.syncSelected,
@@ -799,6 +812,7 @@ export default function App() {
           ...b,
           figureId: a.figureId,
           headerTag: a.headerTag,
+          scaleBarExempt: a.scaleBarExempt,
           fit: a.fit,
           viewport: a.viewport,
           syncSelected: a.syncSelected,
